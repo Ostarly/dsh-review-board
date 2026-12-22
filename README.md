@@ -69,6 +69,8 @@
 
 ## 开发与验证
 
+贡献流程：所有后续改动必须通过 PR 并自动合入，不直接推送 `main`（详见 `Agent.md`）。
+
 ```bash
 pnpm install
 pnpm run build       # 生成并提交 lib/client.js
