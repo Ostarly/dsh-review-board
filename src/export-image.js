@@ -1,6 +1,12 @@
 /** Compose the annotated PNG review report with Canvas 2D. */
 
-import { formatIssueNumber, getReportLabels, selectExportIssues } from './report.js';
+import {
+  buildIssueNumberMap,
+  countIssuesByStatus,
+  formatReportDate,
+  getReportLabels,
+  selectExportIssues,
+} from './report.js';
 
 const FONT = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif';
 const INK = '#15181e';
@@ -41,10 +47,13 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function formatDate(timestamp) {
-  const date = timestamp ? new Date(timestamp) : new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function fitText(ctx, text, maxWidth) {
+  const value = String(text ?? '');
+  if (ctx.measureText(value).width <= maxWidth) return value;
+  const ellipsis = '…';
+  let end = value.length;
+  while (end > 0 && ctx.measureText(value.slice(0, end) + ellipsis).width > maxWidth) end--;
+  return end > 0 ? `${value.slice(0, end)}${ellipsis}` : ellipsis;
 }
 
 /**
@@ -66,9 +75,8 @@ export async function renderReportPng({
 }) {
   const L = getReportLabels(lang);
   const exported = selectExportIssues(issues, includePending);
-  const confirmed = issues.filter((i) => i.status === 'confirmed').length;
-  const pending = issues.filter((i) => i.status === 'pending').length;
-  const ignored = issues.filter((i) => i.status === 'ignored').length;
+  const issueNumbers = buildIssueNumberMap(issues);
+  const { confirmed, pending, ignored } = countIssuesByStatus(issues);
   const title = taskName?.trim() || L.defaultTitle;
   const width = 1240;
   const pad = 36;
@@ -88,7 +96,7 @@ export async function renderReportPng({
   mctx.font = `13px ${FONT}`;
   const descWidth = width - pad * 2 - 20;
   const issueBlocks = exported.map((issue) => {
-    const number = formatIssueNumber(issues.indexOf(issue));
+    const number = issueNumbers.get(issue);
     mctx.font = `600 15px ${FONT}`;
     const heading = `${number} · ${issue.severity || 'P2'} · ${issue.title || '—'}`;
     const headingLines = wrapLines(mctx, heading, descWidth);
@@ -125,12 +133,12 @@ export async function renderReportPng({
   ctx.fillStyle = INK;
   ctx.font = `700 26px ${FONT}`;
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText(`${L.titlePrefix} — ${title}`, pad, titleY);
+  ctx.fillText(fitText(ctx, `${L.titlePrefix} — ${String(title).replace(/\s+/g, ' ')}`, width - pad * 2), pad, titleY);
   ctx.fillStyle = MUTED;
   ctx.font = `13px ${FONT}`;
   const platformName = L.platformNames[platform] || L.platformNames.unknown;
   ctx.fillText(
-    `${L.platform}: ${platformName} · ${L.time}: ${formatDate(createdAt)} · ${L.confirmed} ${confirmed} · ${L.pending} ${pending} · ${L.ignored} ${ignored}`,
+    `${L.platform}: ${platformName} · ${L.time}: ${formatReportDate(createdAt)} · ${L.confirmed} ${confirmed} · ${L.pending} ${pending} · ${L.ignored} ${ignored}`,
     pad,
     metaY,
   );
@@ -173,7 +181,7 @@ export async function renderReportPng({
       ctx.strokeStyle = ACCENT;
       ctx.lineWidth = 2;
       ctx.strokeRect(bx, by, bw, bh);
-      const number = formatIssueNumber(issues.indexOf(issue));
+      const number = issueNumbers.get(issue);
       ctx.font = `700 12px ${FONT}`;
       const badgeW = ctx.measureText(number).width + 10;
       const badgeH = 18;

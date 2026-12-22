@@ -5,7 +5,6 @@ import { sampleRgba } from './geometry.js';
 export const MAX_FILE_BYTES = 30 * 1024 * 1024;
 export const MAX_PIXELS = 24_000_000;
 const ALLOWED_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
-const pixelCache = new WeakMap();
 
 export function validateImageFile(file) {
   if (!file) return 'errorLoad';
@@ -63,20 +62,6 @@ export function disposeAsset(asset) {
   if (asset.url) {
     try { URL.revokeObjectURL(asset.url); } catch { /* ignore */ }
   }
-  pixelCache.delete(asset);
-}
-
-export function getPixelData(asset) {
-  const cached = pixelCache.get(asset);
-  if (cached) return cached;
-  const canvas = document.createElement('canvas');
-  canvas.width = asset.width;
-  canvas.height = asset.height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(asset.bitmap, 0, 0);
-  const data = ctx.getImageData(0, 0, asset.width, asset.height).data;
-  pixelCache.set(asset, data);
-  return data;
 }
 
 /** Sample the 3×3 average color around a logical point. */
@@ -86,10 +71,21 @@ export function sampleImageAtLogical(asset, logicalWidth, point) {
   const nx = point.x * scale;
   const ny = point.y * scale;
   if (!(nx >= 0 && ny >= 0 && nx < asset.width && ny < asset.height)) return null;
-  const data = getPixelData(asset);
-  const sample = sampleRgba(data, asset.width, asset.height, Math.floor(nx), Math.floor(ny), 1);
+  const x = Math.floor(nx);
+  const y = Math.floor(ny);
+  const sx = Math.max(0, x - 1);
+  const sy = Math.max(0, y - 1);
+  const sw = Math.min(asset.width, x + 2) - sx;
+  const sh = Math.min(asset.height, y + 2) - sy;
+  const canvas = document.createElement('canvas');
+  canvas.width = sw;
+  canvas.height = sh;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(asset.bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+  const data = ctx.getImageData(0, 0, sw, sh).data;
+  const sample = sampleRgba(data, sw, sh, x - sx, y - sy, 1);
   if (!sample) return null;
-  return { ...sample, nativeX: Math.floor(nx), nativeY: Math.floor(ny) };
+  return { ...sample, nativeX: x, nativeY: y };
 }
 
 /**
@@ -121,7 +117,7 @@ export function createHeatCanvas(heat, width, height) {
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   const bytes = heat instanceof Uint8ClampedArray ? heat : new Uint8ClampedArray(heat);
-  const imageData = new ImageData(new Uint8ClampedArray(bytes), width, height);
+  const imageData = new ImageData(bytes, width, height);
   ctx.putImageData(imageData, 0, 0);
   return canvas;
 }

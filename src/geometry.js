@@ -32,7 +32,7 @@ export function roundTo(value, digits = 1) {
 export function formatNumber(value, digits = 1) {
   if (!Number.isFinite(value)) return '—';
   const rounded = roundTo(value, digits);
-  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+  return String(rounded);
 }
 
 /**
@@ -108,7 +108,7 @@ export function getCompareLayout(designLogical, actualLogical, alignByWidth = fa
 }
 
 /** Fit zoom (CSS px per logical unit) for the current mode and canvas size. */
-export function getFitZoom(mode, viewportWidth, viewportHeight, designLogical, actualLogical, layout, pad = 24, gap = 16) {
+export function getFitZoom(mode, viewportWidth, viewportHeight, layout, pad = 24, gap = 16) {
   const w = Math.max(1, viewportWidth);
   const h = Math.max(1, viewportHeight);
   if (mode === 'side') {
@@ -128,70 +128,6 @@ export function getFitZoom(mode, viewportWidth, viewportHeight, designLogical, a
   return clamp(fit, 0.02, 8);
 }
 
-/**
- * Logical point currently at the viewport center (single-canvas modes) or at
- * each pane center (side-by-side). Pan is stored as a CSS px offset from that
- * center, so this is the point that must stay put when the viewport resizes.
- */
-export function getViewCenterLogical(mode, viewportWidth, zoom, panX, panY, layout, gap = 16) {
-  const z = zoom || 1;
-  if (mode === 'side') {
-    const paneWidth = Math.max(1, (viewportWidth - gap) / 2);
-    const designCenterX = paneWidth / 2;
-    const actualCenterX = paneWidth + gap + paneWidth / 2;
-    const designRectX = designCenterX + panX - (layout.designRect.width * z) / 2;
-    const actualRectX = actualCenterX + panX - (layout.actualRect.width * z) / 2;
-    return {
-      design: {
-        x: (designCenterX - designRectX) / z,
-        y: layout.designRect.height / 2 - panY / z,
-      },
-      actual: {
-        x: (actualCenterX - actualRectX) / z,
-        y: layout.actualRect.height / 2 - panY / z,
-      },
-    };
-  }
-  const rectX = viewportWidth / 2 + panX - (layout.width * z) / 2;
-  return {
-    x: (viewportWidth / 2 - rectX) / z,
-    y: layout.height / 2 - panY / z,
-  };
-}
-
-/** Pan offset that keeps a center logical point at the new viewport center. */
-export function getPanForViewCenter(mode, viewportWidth, center, zoom, layout, gap = 16) {
-  const z = zoom || 1;
-  if (mode === 'side') {
-    const paneWidth = Math.max(1, (viewportWidth - gap) / 2);
-    const designCenterX = paneWidth / 2;
-    const actualCenterX = paneWidth + gap + paneWidth / 2;
-    const designRectX = designCenterX - center.design.x * z;
-    const actualRectX = actualCenterX - center.actual.x * z;
-    const designPanX = designRectX - designCenterX + (layout.designRect.width * z) / 2;
-    const actualPanX = actualRectX - actualCenterX + (layout.actualRect.width * z) / 2;
-    return {
-      panX: (designPanX + actualPanX) / 2,
-      panY: layout.designRect.height / 2 * z - center.design.y * z,
-    };
-  }
-  const rectX = viewportWidth / 2 - center.x * z;
-  return {
-    panX: rectX - viewportWidth / 2 + (layout.width * z) / 2,
-    panY: layout.height / 2 * z - center.y * z,
-  };
-}
-
-/**
- * Convert pan offsets when the canvas viewport changes (sidebar resize,
- * fullscreen toggle) so the same logical point stays centered with zoom intact.
- */
-export function remapPanForViewport(mode, prevViewport, nextViewport, zoom, panX, panY, layout, gap = 16) {
-  if (!prevViewport || !nextViewport || !layout) return { panX, panY };
-  const center = getViewCenterLogical(mode, prevViewport.width, zoom, panX, panY, layout, gap);
-  return getPanForViewCenter(mode, nextViewport.width, center, zoom, layout, gap);
-}
-
 /** Grid size used for pixel diff; caps the longest side. */
 export function getDiffGridSize(layout, maxDimension = 1200) {
   const scale = Math.min(1, maxDimension / Math.max(1, layout.width), maxDimension / Math.max(1, layout.height));
@@ -199,15 +135,6 @@ export function getDiffGridSize(layout, maxDimension = 1200) {
     width: Math.max(1, Math.round(layout.width * scale)),
     height: Math.max(1, Math.round(layout.height * scale)),
     scale,
-  };
-}
-
-/** Native pixel position from an image's logical coordinate. */
-export function logicalToNative(point, image, logicalSize) {
-  const scale = image.width / logicalSize.width;
-  return {
-    x: point.x * scale,
-    y: point.y * scale,
   };
 }
 
@@ -230,7 +157,7 @@ export function measureTwoPoints(a, b, scale) {
  * Convert a region normalized to the comparison space into a region normalized
  * to one image's own logical space.
  */
-export function cmpRegionToImageRegion(region, layout, imageRect, imageLogical) {
+export function cmpRegionToImageRegion(region, layout, imageRect) {
   const x0 = Math.max(region.x * layout.width, imageRect.x);
   const y0 = Math.max(region.y * layout.height, imageRect.y);
   const x1 = Math.min((region.x + region.width) * layout.width, imageRect.x + imageRect.width);
@@ -252,13 +179,11 @@ export function cmpRegionToImageRegion(region, layout, imageRect, imageLogical) 
  * Convert a region normalized to one image's logical space into a rectangle in
  * the shared comparison coordinate space.
  */
-export function imageRegionToCmpRect(region, imageRect, imageLogical) {
+export function imageRegionToCmpRect(region, imageRect) {
   const rx = region.x * imageRect.width;
   const ry = region.y * imageRect.height;
   const rw = region.width * imageRect.width;
   const rh = region.height * imageRect.height;
-  // imageRect may be uniformly scaled (alignByWidth), ratio is proportional.
-  void imageLogical;
   return { x: imageRect.x + rx, y: imageRect.y + ry, width: rw, height: rh };
 }
 
