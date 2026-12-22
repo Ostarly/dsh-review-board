@@ -196,19 +196,6 @@ textarea.pver-input {
   font-weight: 600;
 }
 
-.pver-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.pver-row > label {
-  flex: none;
-  color: var(--dsw-alias-label-secondary, #5b6270);
-  font-size: 12px;
-}
-
 .pver-cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -342,10 +329,6 @@ textarea.pver-input {
   min-width: 0;
   font-size: 11px;
   color: var(--dsw-alias-label-secondary, #5b6270);
-}
-
-.pver-field-wide {
-  grid-column: span 2;
 }
 
 .pver-check {
@@ -864,7 +847,6 @@ textarea.pver-input {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .pver-field-wide,
   .pver-check {
     grid-column: 1 / -1;
   }

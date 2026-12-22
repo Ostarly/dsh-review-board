@@ -6,8 +6,6 @@ import {
   getLogicalSize,
   getCompareLayout,
   getFitZoom,
-  getViewCenterLogical,
-  remapPanForViewport,
   getDiffGridSize,
   cmpRegionToImageRegion,
   imageRegionToCmpRect,
@@ -16,7 +14,14 @@ import {
   rgbToHex,
 } from '../src/geometry.js';
 import { computeDiff } from '../src/diff.js';
-import { buildMarkdownReport, buildExportFilename, selectExportIssues } from '../src/report.js';
+import {
+  buildIssueNumberMap,
+  buildMarkdownReport,
+  buildExportFilename,
+  countIssuesByStatus,
+  formatReportDate,
+  selectExportIssues,
+} from '../src/report.js';
 import { zh, en } from '../src/locales.js';
 
 function makeRgba(width, height, fill = [240, 240, 240, 255]) {
@@ -80,10 +85,10 @@ test('fit zoom fits both images in side-by-side and comparison layout in single 
   const design = { width: 375, height: 812 };
   const actual = { width: 393, height: 852 };
   const layout = getCompareLayout(design, actual, false);
-  const side = getFitZoom('side', 800, 700, design, actual, layout, 24, 16);
+  const side = getFitZoom('side', 800, 700, layout, 24, 16);
   assert.ok((800 - 16) / 2 - 48 >= actual.width * side);
   assert.ok(700 - 48 >= actual.height * side);
-  const single = getFitZoom('overlay', 800, 700, design, actual, layout, 24, 16);
+  const single = getFitZoom('overlay', 800, 700, layout, 24, 16);
   assert.ok(800 - 48 >= layout.width * single);
   assert.ok(700 - 48 >= layout.height * single);
 });
@@ -94,38 +99,10 @@ test('side-by-side fit zoom respects align-by-width layout rects', () => {
   const aligned = getCompareLayout(design, actual, true);
   assert.equal(aligned.designRect.width, 400);
   assert.ok(Math.abs(aligned.designRect.height - 800) < 1e-6);
-  const side = getFitZoom('side', 1000, 900, design, actual, aligned, 24, 16);
+  const side = getFitZoom('side', 1000, 900, aligned, 24, 16);
   const pane = (1000 - 16) / 2;
   const expected = Math.min((pane - 48) / 400, (900 - 48) / 800);
   assert.ok(Math.abs(side - expected) < 1e-9);
-});
-
-test('viewport resize keeps the centered logical point with zoom intact', () => {
-  const design = { width: 375, height: 812 };
-  const actual = { width: 393, height: 852 };
-  const layout = getCompareLayout(design, actual, true);
-  const prevViewport = { width: 460, height: 600 };
-  const nextViewport = { width: 1100, height: 900 };
-  const zoom = 1.75;
-  const panX = 123;
-  const panY = -45;
-  const close = (a, b) => Math.abs(a - b) < 1e-6;
-
-  for (const mode of ['overlay', 'swipe', 'heat']) {
-    const before = getViewCenterLogical(mode, prevViewport.width, zoom, panX, panY, layout);
-    const remapped = remapPanForViewport(mode, prevViewport, nextViewport, zoom, panX, panY, layout);
-    const after = getViewCenterLogical(mode, nextViewport.width, zoom, remapped.panX, remapped.panY, layout);
-    assert.ok(close(before.x, after.x));
-    assert.ok(close(before.y, after.y));
-  }
-
-  const beforeSide = getViewCenterLogical('side', prevViewport.width, zoom, panX, panY, layout);
-  const remappedSide = remapPanForViewport('side', prevViewport, nextViewport, zoom, panX, panY, layout);
-  const afterSide = getViewCenterLogical('side', nextViewport.width, zoom, remappedSide.panX, remappedSide.panY, layout);
-  for (const side of ['design', 'actual']) {
-    assert.ok(close(beforeSide[side].x, afterSide[side].x));
-    assert.ok(close(beforeSide[side].y, afterSide[side].y));
-  }
 });
 
 test('diff grid caps the longest dimension', () => {
@@ -176,8 +153,8 @@ test('comparison region maps back and forth to image normalized space', () => {
   const actual = { width: 393, height: 852 };
   const layout = getCompareLayout(design, actual, true);
   const norm = { x: 0.25, y: 0.5, width: 0.5, height: 0.25 };
-  const designRegion = cmpRegionToImageRegion(norm, layout, layout.designRect, design);
-  const rect = imageRegionToCmpRect(designRegion, layout.designRect, design);
+  const designRegion = cmpRegionToImageRegion(norm, layout, layout.designRect);
+  const rect = imageRegionToCmpRect(designRegion, layout.designRect);
   const original = {
     x: norm.x * layout.width,
     y: norm.y * layout.height,
@@ -187,7 +164,7 @@ test('comparison region maps back and forth to image normalized space', () => {
   assert.ok(Math.abs(rect.x - original.x) < 1e-6);
   assert.ok(Math.abs(rect.width - original.width) < 1e-6);
   // region entirely below the shorter image is not mapped onto that image
-  const bottom = cmpRegionToImageRegion({ x: 0, y: 0.999, width: 1, height: 0.001 }, layout, layout.designRect, design);
+  const bottom = cmpRegionToImageRegion({ x: 0, y: 0.999, width: 1, height: 0.001 }, layout, layout.designRect);
   assert.equal(bottom, null);
 });
 
@@ -247,6 +224,19 @@ test('markdown report includes confirmed issues by default and can include pendi
 test('report filename is sanitized', () => {
   assert.equal(buildExportFilename('邀请/好友:页*', 'md'), '邀请_好友_页_.md');
   assert.equal(buildExportFilename('   ', 'png', 'en'), 'ui-review.png');
+});
+
+test('report helpers share status counts, issue numbering and date fallback', () => {
+  const a = { id: 'a', status: 'confirmed' };
+  const b = { id: 'b', status: 'pending' };
+  const c = { id: 'c', status: 'ignored' };
+  assert.deepEqual(countIssuesByStatus([a, b, c]), { confirmed: 1, pending: 1, ignored: 1 });
+  const numbers = buildIssueNumberMap([a, b, c]);
+  assert.equal(numbers.get(a), '01');
+  assert.equal(numbers.get(c), '03');
+  assert.equal(formatReportDate(null), '—');
+  assert.equal(formatReportDate('not-a-date'), '—');
+  assert.equal(formatReportDate(new Date(2026, 11, 22, 21, 30).getTime()), '2026-12-22 21:30');
 });
 
 test('zh and en dictionaries stay in sync', () => {

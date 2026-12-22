@@ -77,18 +77,36 @@ export function formatIssueNumber(index) {
   return String(index + 1).padStart(2, '0');
 }
 
+export function buildIssueNumberMap(issues = []) {
+  const map = new Map();
+  (issues || []).forEach((issue, index) => {
+    if (!map.has(issue)) map.set(issue, formatIssueNumber(index));
+  });
+  return map;
+}
+
+export function countIssuesByStatus(issues = []) {
+  const counts = { confirmed: 0, pending: 0, ignored: 0 };
+  for (const issue of issues || []) {
+    if (issue?.status === 'confirmed') counts.confirmed++;
+    else if (issue?.status === 'pending') counts.pending++;
+    else if (issue?.status === 'ignored') counts.ignored++;
+  }
+  return counts;
+}
+
+export function formatReportDate(value, fallback = '—') {
+  if (!value) return fallback;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return fallback;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function formatRegion(region) {
   if (!region) return '—';
   const pct = (v) => `${(v * 100).toFixed(1)}%`;
   return `x ${pct(region.x)}, y ${pct(region.y)}, w ${pct(region.width)}, h ${pct(region.height)}`;
-}
-
-function formatDate(createdAt) {
-  if (!createdAt) return '—';
-  const date = new Date(createdAt);
-  if (Number.isNaN(date.getTime())) return '—';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export function selectExportIssues(issues, includePending = false) {
@@ -108,15 +126,14 @@ export function buildMarkdownReport({
 } = {}) {
   const L = getReportLabels(lang);
   const exported = selectExportIssues(issues, includePending);
-  const confirmed = issues.filter((i) => i.status === 'confirmed').length;
-  const pending = issues.filter((i) => i.status === 'pending').length;
-  const ignored = issues.filter((i) => i.status === 'ignored').length;
+  const { confirmed, pending, ignored } = countIssuesByStatus(issues);
+  const issueNumbers = buildIssueNumberMap(issues);
   const title = taskName?.trim() || L.defaultTitle;
   const lines = [];
   lines.push(`# ${L.titlePrefix} — ${title}`);
   lines.push('');
   lines.push(`- ${L.platform}: ${L.platformNames[platform] || L.platformNames.unknown}`);
-  lines.push(`- ${L.time}: ${formatDate(createdAt)}`);
+  lines.push(`- ${L.time}: ${formatReportDate(createdAt)}`);
   lines.push(`- ${L.summary}: ${L.confirmed} ${confirmed} · ${L.pending} ${pending} · ${L.ignored} ${ignored}`);
   lines.push(`- ${L.designWidth}: ${designLogicalWidth ?? '—'}`);
   lines.push(`- ${L.actualWidth}: ${actualLogicalWidth ?? '—'}`);
@@ -129,8 +146,7 @@ export function buildMarkdownReport({
     lines.push('');
   } else {
     exported.forEach((issue) => {
-      const index = issues.indexOf(issue);
-      lines.push(`### UI-${formatIssueNumber(index)} ${issue.title || '—'}`);
+      lines.push(`### UI-${issueNumbers.get(issue)} ${issue.title || '—'}`);
       lines.push('');
       lines.push(`- ${L.priority}: ${issue.severity || 'P2'}`);
       lines.push(`- ${L.status}: ${issue.status === 'confirmed' ? L.statusConfirmed : L.statusPending}`);

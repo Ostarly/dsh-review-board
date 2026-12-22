@@ -7,7 +7,6 @@ import {
   getLogicalSize,
   getCompareLayout,
   getFitZoom,
-  remapPanForViewport,
   getDiffGridSize,
   measureTwoPoints,
   cmpRegionToImageRegion,
@@ -32,6 +31,8 @@ import {
   buildExportFilename,
   selectExportIssues,
   formatIssueNumber,
+  buildIssueNumberMap,
+  countIssuesByStatus,
 } from './report.js';
 import {
   saveTask,
@@ -244,9 +245,11 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   const diffSeqRef = useRef(0);
   const dragStateRef = useRef(null);
   const userAdjustedRef = useRef(false);
-  const prevViewportRef = useRef({ width: 0, height: 0 });
   const loadedSessionRef = useRef(null);
   const pasteHandlerRef = useRef(null);
+  const persistedImagesRef = useRef({ sessionId: null, design: null, actual: null });
+  const fileReqRef = useRef({ design: 0, actual: 0 });
+  const userActionSeqRef = useRef(0);
 
   const designLogical = useMemo(
     () => (designImage ? getLogicalSize(designImage, designLogicalWidth) : null),
@@ -261,11 +264,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     [designLogical, actualLogical, alignByWidth],
   );
   const selectedIssue = issues.find((issue) => issue.id === selectedIssueId) || null;
-  const counts = useMemo(() => ({
-    pending: issues.filter((issue) => issue.status === 'pending').length,
-    confirmed: issues.filter((issue) => issue.status === 'confirmed').length,
-    ignored: issues.filter((issue) => issue.status === 'ignored').length,
-  }), [issues]);
+  const counts = useMemo(() => countIssuesByStatus(issues), [issues]);
   const isNarrow = rootWidth > 0 && rootWidth <= 820;
 
   // Keep refs in sync with the latest rendered assets.
@@ -283,6 +282,10 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
 
   function focusRoot() {
     rootRef.current?.focus?.({ preventScroll: true });
+  }
+
+  function markUserAction() {
+    userActionSeqRef.current++;
   }
 
   function invalidateDiff(removeIssues = true) {
@@ -313,6 +316,9 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     if (loadedSessionRef.current !== sessionId) {
       loadedSessionRef.current = sessionId;
       diffSeqRef.current++;
+      fileReqRef.current.design++;
+      fileReqRef.current.actual++;
+      persistedImagesRef.current = { sessionId, design: null, actual: null };
       disposeAsset(designRef.current);
       disposeAsset(actualRef.current);
       designRef.current = null;
@@ -349,17 +355,18 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
       setPanX(0);
       setPanY(0);
       setIssuesCollapsed(false);
-      prevViewportRef.current = { width: 0, height: 0 };
     }
     if (!sessionId) {
       setRestored(true);
       return undefined;
     }
     setRestored(false);
+    const actionSeq = userActionSeqRef.current;
     (async () => {
       try {
         const saved = await loadTaskState(sessionId);
         if (cancelled || !saved) return;
+        if (userActionSeqRef.current !== actionSeq) return;
         const task = saved.task;
         if (task) {
           if (typeof task.taskName === 'string') setTaskName(task.taskName);
@@ -384,11 +391,12 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
             restoredDesign = await loadImageBlob(saved.design.blob, saved.design.name, saved.design.mime);
           } catch { /* ignore broken saved image */ }
         }
-        if (cancelled) {
+        if (cancelled || userActionSeqRef.current !== actionSeq) {
           disposeAsset(restoredDesign);
           return;
         }
         if (restoredDesign) {
+          persistedImagesRef.current.design = restoredDesign;
           designRef.current = restoredDesign;
           setDesignImage(restoredDesign);
         }
@@ -397,12 +405,12 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
             restoredActual = await loadImageBlob(saved.actual.blob, saved.actual.name, saved.actual.mime);
           } catch { /* ignore broken saved image */ }
         }
-        if (cancelled) {
-          disposeAsset(restoredDesign);
+        if (cancelled || userActionSeqRef.current !== actionSeq) {
           disposeAsset(restoredActual);
           return;
         }
         if (restoredActual) {
+          persistedImagesRef.current.actual = restoredActual;
           actualRef.current = restoredActual;
           setActualImage(restoredActual);
         }
@@ -424,6 +432,9 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   // Cleanup on unmount
   useEffect(() => () => {
     diffSeqRef.current++;
+    fileReqRef.current.design++;
+    fileReqRef.current.actual++;
+    userActionSeqRef.current++;
     diffRunnerRef.current?.dispose?.();
     diffRunnerRef.current = null;
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -439,15 +450,31 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     return () => observer.disconnect();
   }, []);
 
-  // Persist images and task locally (per session)
+  // Persist image slots locally (per session), skipping the restored baseline write.
   useEffect(() => {
     if (!restored || !sessionId) return undefined;
+    const baseline = persistedImagesRef.current;
+    if (baseline.sessionId !== sessionId) return undefined;
+    if (designImage === baseline.design && actualImage === baseline.actual) return undefined;
     const handle = setTimeout(() => {
+      const current = persistedImagesRef.current;
+      if (current.sessionId !== sessionId) return;
+      const pending = [];
+      if (designImage !== current.design) {
+        current.design = designImage;
+        pending.push(designImage
+          ? saveImageRecord(sessionId, 'design', designImage)
+          : removeImageRecord(sessionId, 'design'));
+      }
+      if (actualImage !== current.actual) {
+        current.actual = actualImage;
+        pending.push(actualImage
+          ? saveImageRecord(sessionId, 'actual', actualImage)
+          : removeImageRecord(sessionId, 'actual'));
+      }
+      if (pending.length === 0) return;
       setSaveState('saving');
-      Promise.all([
-        designImage ? saveImageRecord(sessionId, 'design', designImage) : removeImageRecord(sessionId, 'design'),
-        actualImage ? saveImageRecord(sessionId, 'actual', actualImage) : removeImageRecord(sessionId, 'actual'),
-      ]).then(() => setSaveState('saved')).catch(() => setSaveState('failed'));
+      Promise.all(pending).then(() => setSaveState('saved')).catch(() => setSaveState('failed'));
     }, 300);
     return () => clearTimeout(handle);
   }, [restored, sessionId, designImage, actualImage]);
@@ -538,28 +565,16 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   // Fit view on entering workspace / resize while untouched.
   useEffect(() => {
     if (view !== 'workspace' || !layout || !viewport.width || !viewport.height) return;
-    const prev = prevViewportRef.current;
-    const resized = prev.width > 0 && prev.height > 0
-      && (prev.width !== viewport.width || prev.height !== viewport.height);
-    prevViewportRef.current = { width: viewport.width, height: viewport.height };
-    if (userAdjustedRef.current) {
-      if (resized) {
-        const next = remapPanForViewport(mode, prev, viewport, zoom, panX, panY, layout, GAP);
-        setPanX(next.panX);
-        setPanY(next.panY);
-      }
-      return;
-    }
-    const fit = getFitZoom(mode, viewport.width, viewport.height, designLogical, actualLogical, layout, 24, 16);
+    if (userAdjustedRef.current) return;
+    const fit = getFitZoom(mode, viewport.width, viewport.height, layout, 24, 16);
     setZoom(fit);
     setPanX(0);
     setPanY(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, viewport.width, viewport.height, mode, layout, designLogical, actualLogical]);
+  }, [view, viewport.width, viewport.height, mode, layout]);
 
   function fitView() {
     if (!layout || !viewport.width || !viewport.height) return;
-    const fit = getFitZoom(mode, viewport.width, viewport.height, designLogical, actualLogical, layout, 24, 16);
+    const fit = getFitZoom(mode, viewport.width, viewport.height, layout, 24, 16);
     setZoom(fit);
     setPanX(0);
     setPanY(0);
@@ -618,9 +633,10 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [view, mode, zoom, panX, panY, viewport.width, viewport.height, layout, designLogical, actualLogical]);
+  }, [view, mode, zoom, panX, panY, viewport.width, viewport.height, layout]);
 
   function updateSettings(patch) {
+    markUserAction();
     if ('platform' in patch) {
       setPlatform(patch.platform);
     }
@@ -640,6 +656,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   }
 
   function applyAsset(slot, asset, replacing = false) {
+    markUserAction();
     if (slot === 'design') {
       const prev = designRef.current;
       designRef.current = asset;
@@ -666,6 +683,9 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   }
 
   async function acceptFile(file, slot) {
+    markUserAction();
+    const targetSession = sessionId;
+    const requestId = ++fileReqRef.current[slot];
     setError(null);
     const invalid = validateImageFile(file);
     if (invalid) {
@@ -676,17 +696,24 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     if ((existing || issues.length > 0) && !window.confirm(t('confirm.replaceImage'))) return;
     try {
       const asset = await loadImageFile(file);
+      if (requestId !== fileReqRef.current[slot] || loadedSessionRef.current !== targetSession) {
+        disposeAsset(asset);
+        return;
+      }
       applyAsset(slot, asset, Boolean(existing));
     } catch (err) {
+      if (requestId !== fileReqRef.current[slot] || loadedSessionRef.current !== targetSession) return;
       const code = err?.code && ['errorType', 'errorSize', 'errorLoad'].includes(err.code) ? err.code : 'errorLoad';
       setError(t(`upload.${code}`));
     }
   }
 
   function removeImage(slot) {
+    markUserAction();
     const prev = slot === 'design' ? designRef.current : actualRef.current;
     if (!prev) return;
     if (!window.confirm(t('confirm.removeImage'))) return;
+    fileReqRef.current[slot]++;
     if (slot === 'design') {
       designRef.current = null;
       setDesignImage(null);
@@ -704,6 +731,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     setView('setup');
     setActiveSlot(slot);
     userAdjustedRef.current = false;
+    if (persistedImagesRef.current.sessionId === sessionId) persistedImagesRef.current[slot] = null;
     if (sessionId) removeImageRecord(sessionId, slot).catch(() => {});
   }
 
@@ -772,8 +800,14 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   }, [tabInfo?.tab?.visible]);
 
   function handleClear() {
+    markUserAction();
     if (!window.confirm(t('confirm.clear'))) return;
     diffSeqRef.current++;
+    fileReqRef.current.design++;
+    fileReqRef.current.actual++;
+    if (persistedImagesRef.current.sessionId === sessionId) {
+      persistedImagesRef.current = { sessionId, design: null, actual: null };
+    }
     disposeAsset(designRef.current);
     disposeAsset(actualRef.current);
     designRef.current = null;
@@ -859,8 +893,8 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
       const heatCanvas = createHeatCanvas(result.heat, result.width, result.height);
       const fresh = result.regions
         .map((region, index) => {
-          const designRegion = cmpRegionToImageRegion(region, layout, layout.designRect, designLogical);
-          const actualRegion = cmpRegionToImageRegion(region, layout, layout.actualRect, actualLogical);
+          const designRegion = cmpRegionToImageRegion(region, layout, layout.designRect);
+          const actualRegion = cmpRegionToImageRegion(region, layout, layout.actualRect);
           return {
             id: `diff-${Date.now()}-${index}`,
             source: 'diff',
@@ -901,14 +935,15 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   }, [view, designImage, actualImage, layout, diffState.status]);
 
   function updateIssue(id, patch) {
+    markUserAction();
     setIssues((prev) => prev.map((issue) => (issue.id === id ? { ...issue, ...patch } : issue)));
   }
 
   function focusIssue(issue) {
     if (!issue || !layout || !viewport.width || !viewport.height) return;
     const rects = [];
-    if (issue.designRegion) rects.push(imageRegionToCmpRect(issue.designRegion, layout.designRect, designLogical));
-    if (issue.actualRegion) rects.push(imageRegionToCmpRect(issue.actualRegion, layout.actualRect, actualLogical));
+    if (issue.designRegion) rects.push(imageRegionToCmpRect(issue.designRegion, layout.designRect));
+    if (issue.actualRegion) rects.push(imageRegionToCmpRect(issue.actualRegion, layout.actualRect));
     if (rects.length === 0) return;
     const padX = 48;
     const padY = 80;
@@ -1222,6 +1257,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     const actualColor = '#e5484d';
     const font = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif';
     const sideLogical = (side) => (side === 'design' ? designLogical : actualLogical);
+    const issueNumbers = buildIssueNumberMap(issues);
 
     const drawImage = (asset, rect) => {
       ctx.imageSmoothingEnabled = true;
@@ -1237,7 +1273,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
         if (!region) continue;
         const box = normalizedRegionToScreen(region, screenRect);
         const selected = issue.id === selectedIssueId;
-        const number = formatIssueNumber(issues.indexOf(issue));
+        const number = issueNumbers.get(issue);
         ctx.save();
         ctx.strokeStyle = color;
         ctx.lineWidth = selected ? 3 : 1.5;
@@ -2086,6 +2122,9 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
       data-view={view}
       data-mode={mode}
       onMouseDown={handleRootMouseDown}
+      onPointerDownCapture={markUserAction}
+      onKeyDownCapture={markUserAction}
+      onInputCapture={markUserAction}
     >
       <header className="pver-header">
         <input
