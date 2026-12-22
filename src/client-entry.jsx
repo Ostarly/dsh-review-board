@@ -1,0 +1,80 @@
+/** Client half: register the UI Review tab, guide entry and conversation header action. */
+
+import { ReviewPanel } from './panel.jsx';
+import { ReviewIcon, GuideIcon } from './icons.jsx';
+import { zh, en } from './locales.js';
+import styles from './styles.css';
+
+const NS = 'presenceUiReview';
+const ID = '@local/presence-ui-review';
+const KIND = 'ui-review';
+
+export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs'];
+
+function HeaderButton({ t, openReview }) {
+  return (
+    <button
+      type="button"
+      className="pver-header-action"
+      data-testid="pver-header-button"
+      title={t('header.open')}
+      onClick={openReview}
+    >
+      <ReviewIcon size={14} />
+      <span>{t('header.button')}</span>
+    </button>
+  );
+}
+
+export function apply(ctx) {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'presence-ui-review: copy');
+  const t = ctx.locale.bind(NS);
+
+  ctx.effect(() => {
+    const style = document.createElement('style');
+    style.setAttribute('data-presence-ui-review', '');
+    style.textContent = styles;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, 'presence-ui-review: styles');
+
+  ctx.effect(() => ctx.sidebarRightTabs.register({
+    id: ID,
+    kind: KIND,
+    multiple: false,
+    keepMounted: true,
+    priority: 'extension',
+    title: () => t('tab.title'),
+    guide: [{
+      id: 'open',
+      order: 12,
+      title: () => t('guide.title'),
+      description: () => t('guide.description'),
+      icon: GuideIcon,
+    }],
+  }), 'presence-ui-review: tab type');
+
+  ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+    name: 'sidebar.right.pane.tab',
+    key: ID,
+    locale: NS,
+    inject: (sessionId) => ({
+      sessionId,
+      toggleFullscreen: () => {
+        if (ctx.sidebarRight.isFullscreen()) ctx.sidebarRight.exitFullscreen();
+        else ctx.sidebarRight.enterFullscreen();
+      },
+      getLang: () => ctx.locale.getSnapshot?.().active,
+    }),
+  }, ReviewPanel)), 'presence-ui-review: tab body');
+
+  ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+    name: 'conversation.session.header.actions',
+    id: 'presence-ui-review-open',
+    order: 30,
+    locale: NS,
+    inject: () => ({
+      openReview: () => ctx.sidebarRight.openTab(KIND),
+    }),
+  }, HeaderButton)), 'presence-ui-review: header action');
+}

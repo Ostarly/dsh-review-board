@@ -1,0 +1,139 @@
+/**
+ * Pure pixel-diff and candidate-region clustering.
+ * Both inputs are RGBA buffers on the exact same grid (the comparison space).
+ */
+
+import { clamp } from './geometry.js';
+
+function readOptions(options) {
+  return {
+    threshold: clamp(Number(options.threshold ?? 28), 1, 254),
+    ignoreTop: Math.max(0, Math.round(Number(options.ignoreTop ?? 0))),
+    ignoreBottom: Math.max(0, Math.round(Number(options.ignoreBottom ?? 0))),
+    blockSize: Math.max(2, Math.round(Number(options.blockSize ?? 8))),
+    minBlockPixels: Math.max(1, Math.round(Number(options.minBlockPixels ?? 5))),
+    minRegionPixels: Math.max(1, Math.round(Number(options.minRegionPixels ?? 12))),
+    maxRegions: Math.max(1, Math.round(Number(options.maxRegions ?? 12))),
+  };
+}
+
+/**
+ * @param {Uint8ClampedArray} designData RGBA
+ * @param {Uint8ClampedArray} actualData RGBA
+ * @param {number} width
+ * @param {number} height
+ * @param {object} options
+ * @returns {{width:number,height:number,changedPixels:number,comparedPixels:number,regions:Array,heat:Uint8ClampedArray}}
+ */
+export function computeDiff(designData, actualData, width, height, options = {}) {
+  const opts = readOptions(options);
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  const expected = w * h * 4;
+  if (designData.length !== expected || actualData.length !== expected) {
+    throw new Error('computeDiff: image buffers do not match width*height*4');
+  }
+  const heat = new Uint8ClampedArray(expected);
+  const topRow = clamp(opts.ignoreTop, 0, h);
+  const bottomRow = Math.max(topRow, h - clamp(opts.ignoreBottom, 0, h));
+  const bs = opts.blockSize;
+  const bw = Math.ceil(w / bs);
+  const bh = Math.ceil(h / bs);
+  const blockCounts = new Uint32Array(bw * bh);
+  let changedPixels = 0;
+  let comparedPixels = 0;
+  const { threshold } = opts;
+
+  for (let y = topRow; y < bottomRow; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const dr = Math.abs(designData[i] - actualData[i]);
+      const dg = Math.abs(designData[i + 1] - actualData[i + 1]);
+      const db = Math.abs(designData[i + 2] - actualData[i + 2]);
+      const da = Math.abs((designData[i + 3] ?? 255) - (actualData[i + 3] ?? 255));
+      let d = Math.max(dr, dg, db);
+      if (da > 0) d = Math.max(d, da);
+      comparedPixels++;
+      if (d <= threshold) continue;
+      changedPixels++;
+      const t = clamp((d - threshold) / (255 - threshold), 0, 1);
+      heat[i] = 255;
+      heat[i + 1] = Math.round(196 - 151 * t);
+      heat[i + 2] = Math.round(0 + 60 * t);
+      heat[i + 3] = Math.round(150 + 85 * t);
+      const bx = Math.floor(x / bs);
+      const by = Math.floor(y / bs);
+      blockCounts[by * bw + bx]++;
+    }
+  }
+
+  // Mark blocks that contain enough changed pixels, then 4-connected BFS.
+  const marked = new Uint8Array(bw * bh);
+  for (let i = 0; i < blockCounts.length; i++) {
+    if (blockCounts[i] >= opts.minBlockPixels) marked[i] = 1;
+  }
+  const visited = new Uint8Array(bw * bh);
+  const regions = [];
+  const stack = [];
+  for (let by = 0; by < bh; by++) {
+    for (let bx = 0; bx < bw; bx++) {
+      const start = by * bw + bx;
+      if (!marked[start] || visited[start]) continue;
+      let minBx = bx;
+      let maxBx = bx;
+      let minBy = by;
+      let maxBy = by;
+      let pixels = 0;
+      let blocks = 0;
+      stack.length = 0;
+      stack.push(start);
+      visited[start] = 1;
+      while (stack.length > 0) {
+        const idx = stack.pop();
+        const cx = idx % bw;
+        const cy = Math.floor(idx / bw);
+        blocks++;
+        pixels += blockCounts[idx];
+        if (cx < minBx) minBx = cx;
+        if (cx > maxBx) maxBx = cx;
+        if (cy < minBy) minBy = cy;
+        if (cy > maxBy) maxBy = cy;
+        const neighbors = [
+          cx > 0 ? idx - 1 : -1,
+          cx < bw - 1 ? idx + 1 : -1,
+          cy > 0 ? idx - bw : -1,
+          cy < bh - 1 ? idx + bw : -1,
+        ];
+        for (const n of neighbors) {
+          if (n < 0 || visited[n] || !marked[n]) continue;
+          visited[n] = 1;
+          stack.push(n);
+        }
+      }
+      if (pixels < opts.minRegionPixels) continue;
+      let x0 = minBx * bs;
+      let y0 = Math.max(minBy * bs, topRow);
+      let x1 = Math.min((maxBx + 1) * bs, w);
+      let y1 = Math.min((maxBy + 1) * bs, bottomRow);
+      if (x1 - x0 < 1 || y1 - y0 < 1) continue;
+      regions.push({
+        x: x0 / w,
+        y: y0 / h,
+        width: (x1 - x0) / w,
+        height: (y1 - y0) / h,
+        pixels,
+        blocks,
+      });
+    }
+  }
+
+  regions.sort((a, b) => b.pixels - a.pixels || b.blocks - a.blocks);
+  return {
+    width: w,
+    height: h,
+    changedPixels,
+    comparedPixels,
+    regions: regions.slice(0, opts.maxRegions),
+    heat,
+  };
+}

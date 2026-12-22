@@ -1,0 +1,258 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  suggestLogicalWidth,
+  getLogicalSize,
+  getCompareLayout,
+  getFitZoom,
+  getViewCenterLogical,
+  remapPanForViewport,
+  getDiffGridSize,
+  cmpRegionToImageRegion,
+  imageRegionToCmpRect,
+  measureTwoPoints,
+  sampleRgba,
+  rgbToHex,
+} from '../src/geometry.js';
+import { computeDiff } from '../src/diff.js';
+import { buildMarkdownReport, buildExportFilename, selectExportIssues } from '../src/report.js';
+import { zh, en } from '../src/locales.js';
+
+function makeRgba(width, height, fill = [240, 240, 240, 255]) {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    data[i * 4] = fill[0];
+    data[i * 4 + 1] = fill[1];
+    data[i * 4 + 2] = fill[2];
+    data[i * 4 + 3] = fill[3];
+  }
+  return data;
+}
+
+function paintRect(data, width, x, y, w, h, color = [220, 30, 40, 255]) {
+  for (let py = y; py < y + h; py++) {
+    for (let px = x; px < x + w; px++) {
+      const i = (py * width + px) * 4;
+      data[i] = color[0];
+      data[i + 1] = color[1];
+      data[i + 2] = color[2];
+      data[i + 3] = color[3];
+    }
+  }
+}
+
+test('logical width suggestion covers common export sizes and can be overridden', () => {
+  assert.equal(suggestLogicalWidth(1125), 375);
+  assert.equal(suggestLogicalWidth(1179), 393);
+  assert.equal(suggestLogicalWidth(750), 375);
+  assert.equal(suggestLogicalWidth(390), 390);
+  assert.equal(suggestLogicalWidth(999), 333);
+  assert.equal(suggestLogicalWidth(0), 375);
+  assert.equal(suggestLogicalWidth('bad'), 375);
+});
+
+test('logical dimensions derive from native width and scale', () => {
+  const logical = getLogicalSize({ width: 1179, height: 2556 }, 393);
+  assert.equal(logical.width, 393);
+  assert.equal(logical.height, 852);
+  assert.equal(logical.scale, 3);
+});
+
+test('compare layout keeps logical sizes by default and uniformly scales when align-by-width is on', () => {
+  const design = { width: 375, height: 812 };
+  const actual = { width: 393, height: 852 };
+  const plain = getCompareLayout(design, actual, false);
+  assert.equal(plain.width, 393);
+  assert.equal(plain.height, 852);
+  assert.deepEqual(plain.designRect, { x: 0, y: 0, width: 375, height: 812 });
+  assert.deepEqual(plain.actualRect, { x: 0, y: 0, width: 393, height: 852 });
+
+  const aligned = getCompareLayout(design, actual, true);
+  assert.equal(aligned.width, 393);
+  assert.equal(aligned.designRect.width, 393);
+  assert.ok(Math.abs(aligned.designRect.height - 812 * 393 / 375) < 1e-6);
+  assert.equal(aligned.actualRect.width, 393);
+  assert.equal(aligned.actualRect.height, 852);
+});
+
+test('fit zoom fits both images in side-by-side and comparison layout in single view', () => {
+  const design = { width: 375, height: 812 };
+  const actual = { width: 393, height: 852 };
+  const layout = getCompareLayout(design, actual, false);
+  const side = getFitZoom('side', 800, 700, design, actual, layout, 24, 16);
+  assert.ok((800 - 16) / 2 - 48 >= actual.width * side);
+  assert.ok(700 - 48 >= actual.height * side);
+  const single = getFitZoom('overlay', 800, 700, design, actual, layout, 24, 16);
+  assert.ok(800 - 48 >= layout.width * single);
+  assert.ok(700 - 48 >= layout.height * single);
+});
+
+test('side-by-side fit zoom respects align-by-width layout rects', () => {
+  const design = { width: 300, height: 600 };
+  const actual = { width: 400, height: 600 };
+  const aligned = getCompareLayout(design, actual, true);
+  assert.equal(aligned.designRect.width, 400);
+  assert.ok(Math.abs(aligned.designRect.height - 800) < 1e-6);
+  const side = getFitZoom('side', 1000, 900, design, actual, aligned, 24, 16);
+  const pane = (1000 - 16) / 2;
+  const expected = Math.min((pane - 48) / 400, (900 - 48) / 800);
+  assert.ok(Math.abs(side - expected) < 1e-9);
+});
+
+test('viewport resize keeps the centered logical point with zoom intact', () => {
+  const design = { width: 375, height: 812 };
+  const actual = { width: 393, height: 852 };
+  const layout = getCompareLayout(design, actual, true);
+  const prevViewport = { width: 460, height: 600 };
+  const nextViewport = { width: 1100, height: 900 };
+  const zoom = 1.75;
+  const panX = 123;
+  const panY = -45;
+  const close = (a, b) => Math.abs(a - b) < 1e-6;
+
+  for (const mode of ['overlay', 'swipe', 'heat']) {
+    const before = getViewCenterLogical(mode, prevViewport.width, zoom, panX, panY, layout);
+    const remapped = remapPanForViewport(mode, prevViewport, nextViewport, zoom, panX, panY, layout);
+    const after = getViewCenterLogical(mode, nextViewport.width, zoom, remapped.panX, remapped.panY, layout);
+    assert.ok(close(before.x, after.x));
+    assert.ok(close(before.y, after.y));
+  }
+
+  const beforeSide = getViewCenterLogical('side', prevViewport.width, zoom, panX, panY, layout);
+  const remappedSide = remapPanForViewport('side', prevViewport, nextViewport, zoom, panX, panY, layout);
+  const afterSide = getViewCenterLogical('side', nextViewport.width, zoom, remappedSide.panX, remappedSide.panY, layout);
+  for (const side of ['design', 'actual']) {
+    assert.ok(close(beforeSide[side].x, afterSide[side].x));
+    assert.ok(close(beforeSide[side].y, afterSide[side].y));
+  }
+});
+
+test('diff grid caps the longest dimension', () => {
+  const grid = getDiffGridSize({ width: 390, height: 844 });
+  assert.equal(grid.width, 390);
+  assert.equal(grid.height, 844);
+  const capped = getDiffGridSize({ width: 2400, height: 1200 }, 1200);
+  assert.equal(capped.width, 1200);
+  assert.equal(capped.height, 600);
+});
+
+test('pixel diff finds the changed block and ignores identical pixels', () => {
+  const width = 40;
+  const height = 40;
+  const design = makeRgba(width, height);
+  const actual = makeRgba(width, height);
+  paintRect(actual, width, 10, 12, 10, 8);
+  const result = computeDiff(design, actual, width, height, { threshold: 20, blockSize: 4, minBlockPixels: 2, minRegionPixels: 8 });
+  assert.equal(result.regions.length, 1);
+  const region = result.regions[0];
+  assert.ok(region.x <= 10 / width);
+  assert.ok(region.y <= 12 / height);
+  assert.ok(region.x + region.width >= 20 / width);
+  assert.ok(region.y + region.height >= 20 / height);
+  assert.equal(result.changedPixels, 80);
+  assert.ok(result.heat.some((v, i) => i % 4 === 3 && v > 0));
+
+  const identical = computeDiff(design, design, width, height, { threshold: 20 });
+  assert.equal(identical.changedPixels, 0);
+  assert.equal(identical.regions.length, 0);
+});
+
+test('ignored top region removes candidates in that band', () => {
+  const width = 30;
+  const height = 40;
+  const design = makeRgba(width, height);
+  const actual = makeRgba(width, height);
+  paintRect(actual, width, 4, 2, 12, 6);
+  const full = computeDiff(design, actual, width, height, { threshold: 20, blockSize: 4, minBlockPixels: 1, minRegionPixels: 4 });
+  assert.equal(full.regions.length, 1);
+  const ignored = computeDiff(design, actual, width, height, { threshold: 20, ignoreTop: 12, blockSize: 4, minBlockPixels: 1, minRegionPixels: 4 });
+  assert.equal(ignored.regions.length, 0);
+  assert.equal(ignored.changedPixels, 0);
+});
+
+test('comparison region maps back and forth to image normalized space', () => {
+  const design = { width: 375, height: 812 };
+  const actual = { width: 393, height: 852 };
+  const layout = getCompareLayout(design, actual, true);
+  const norm = { x: 0.25, y: 0.5, width: 0.5, height: 0.25 };
+  const designRegion = cmpRegionToImageRegion(norm, layout, layout.designRect, design);
+  const rect = imageRegionToCmpRect(designRegion, layout.designRect, design);
+  const original = {
+    x: norm.x * layout.width,
+    y: norm.y * layout.height,
+    width: norm.width * layout.width,
+    height: norm.height * layout.height,
+  };
+  assert.ok(Math.abs(rect.x - original.x) < 1e-6);
+  assert.ok(Math.abs(rect.width - original.width) < 1e-6);
+  // region entirely below the shorter image is not mapped onto that image
+  const bottom = cmpRegionToImageRegion({ x: 0, y: 0.999, width: 1, height: 0.001 }, layout, layout.designRect, design);
+  assert.equal(bottom, null);
+});
+
+test('measurement and 3x3 color sampling', () => {
+  const m = measureTwoPoints({ x: 10, y: 10 }, { x: 13, y: 14 }, 3);
+  assert.equal(m.dx, 3);
+  assert.equal(m.dy, 4);
+  assert.equal(m.dist, 5);
+  assert.equal(m.nativeDist, 15);
+
+  const data = makeRgba(3, 3, [255, 77, 103, 255]);
+  const sample = sampleRgba(data, 3, 3, 1, 1, 1);
+  assert.equal(sample.hex, '#FF4D67');
+  assert.deepEqual(sample.rgb, [255, 77, 103]);
+  assert.equal(sampleRgba(data, 3, 3, 9, 9, 1), null);
+  assert.equal(rgbToHex(0, 8, 255), '#0008FF');
+});
+
+test('markdown report includes confirmed issues by default and can include pending', () => {
+  const issues = [
+    {
+      id: 'UI-001',
+      source: 'diff',
+      category: 'visual',
+      severity: 'P2',
+      title: '邀请按钮边距不足',
+      description: '像素差异候选区域',
+      suggestion: '人工复核',
+      designRegion: { x: 0.1, y: 0.2, width: 0.3, height: 0.1 },
+      actualRegion: { x: 0.1, y: 0.2, width: 0.3, height: 0.1 },
+      status: 'confirmed',
+    },
+    { id: 'UI-002', source: 'manual', title: '待确认项', status: 'pending' },
+    { id: 'UI-003', source: 'diff', title: '忽略项', status: 'ignored' },
+  ];
+  const md = buildMarkdownReport({
+    taskName: '邀请好友页',
+    platform: 'ios',
+    createdAt: new Date(2026, 11, 22, 21, 30).getTime(),
+    designLogicalWidth: 375,
+    actualLogicalWidth: 393,
+    issues,
+    lang: 'zh',
+  });
+  assert.match(md, /# UI 走查报告 — 邀请好友页/);
+  assert.match(md, /邀请按钮边距不足/);
+  assert.doesNotMatch(md, /待确认项/);
+  assert.doesNotMatch(md, /忽略项/);
+  assert.match(md, /- 优先级: P2/);
+  assert.equal(selectExportIssues(issues, false).length, 1);
+  assert.equal(selectExportIssues(issues, true).length, 2);
+  const mdPending = buildMarkdownReport({ taskName: 'A', issues, includePending: true, lang: 'en' });
+  assert.match(mdPending, /UI Review Report — A/);
+  assert.match(mdPending, /Pending item|待确认项/);
+});
+
+test('report filename is sanitized', () => {
+  assert.equal(buildExportFilename('邀请/好友:页*', 'md'), '邀请_好友_页_.md');
+  assert.equal(buildExportFilename('   ', 'png', 'en'), 'ui-review.png');
+});
+
+test('zh and en dictionaries stay in sync', () => {
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
+  for (const key of Object.keys(zh)) {
+    assert.ok(zh[key].trim().length > 0, `empty zh value for ${key}`);
+    assert.ok(en[key].trim().length > 0, `empty en value for ${key}`);
+  }
+});

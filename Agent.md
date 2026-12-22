@@ -1,0 +1,67 @@
+# Agent.md — DSH UI Review
+
+独立 DSH Client Plugin 项目：在 DSH 右侧面板中对比设计稿与开发截图，完成校准、叠加/滑动/热图、测量、问题确认与报告导出。零 Figma MCP 依赖。
+
+## 目录结构
+
+```
+dsh-ui-review/
+├── Agent.md                 # 本文件
+├── README.md                # 使用说明与安装步骤
+├── package.json             # DSH bundle / client manifest
+├── cordis.patch.yml         # Host 行插入补丁
+├── index.js                 # Host 半侧（空 apply）
+├── lib/client.js            # 构建产物（已提交，DSH 实际加载）
+├── locale/{zh,en}.json      # 插件管理器显示元数据
+├── icon.svg                 # 插件图标（原创几何）
+├── docs/                    # 技术方案
+├── scripts/build.mjs        # esbuild 打包为 __ModuleLoader__ factory
+├── src/
+│   ├── client-entry.jsx     # 注册 Tab / 引导入口 / 顶部按钮
+│   ├── panel.jsx            # 走查工作台 React 组件
+│   ├── geometry.js          # 逻辑尺寸、校准、坐标映射（纯函数）
+│   ├── diff.js              # 像素差异与候选区域聚类（纯函数）
+│   ├── diff-worker.js       # Web Worker 入口
+│   ├── report.js            # Markdown 报告与导出数据（纯函数）
+│   ├── storage.js           # IndexedDB 自动保存
+│   ├── image-utils.js       # 图片加载、像素采样等浏览器工具
+│   ├── locales.js           # zh/en 文案
+│   ├── icons.jsx            # 内联 SVG 图标
+│   └── styles.css           # 仅使用 --dsw-alias-* 主题 token
+└── tests/
+    ├── unit.test.mjs        # Node 内置测试运行器
+    └── e2e.mjs              # Playwright 浏览器走查全流程
+```
+
+## 开发命令
+
+```bash
+pnpm install
+pnpm run build        # 生成 lib/client.js，必须提交
+pnpm test             # 纯函数单元测试
+pnpm run test:e2e     # 浏览器端交互验证（需本机 Playwright）
+```
+
+## DSH 接入约束（0.3.0-rc.4 已核对）
+
+- 客户端只 `require` 共享基座模块（`react`、`react/jsx-runtime`）；禁止 require 任何 `@deepseek-ai/*` Client 包。
+- 插件入口注册 Tab 类型：`ctx.sidebarRightTabs.register({ id, kind, title, guide })`，正文注册到 `sidebar.right.pane.tab` 的 keyed slot。
+- `ctx.effect` 包裹所有注册与监听；`lib/client.js` 使用 `window.__ModuleLoader__.load({ id, factory })` 包裹。
+- 样式只消费 `--dsw-*` 主题变量，不写死主背景/文字颜色；标注框、热图等业务色可使用固定色。
+- 不要把凭证、token、API key 写进代码或 commit；不要把用户截图上传到任何外部服务。
+- 不在本目录直接改 `~/.dsh/profiles/*`；安装使用 DSH「插件 → 添加插件」或官方 `dsh plugin --profile desktop add <目录>`。
+
+## 编码与验证纪律
+
+- 先改文档再改实现；改动保持最小、可追溯。
+- 纯逻辑放 `geometry.js` / `diff.js` / `report.js`，可被 Node 单测直接 import。
+- 任何 UI 或交互改动必须重跑 `pnpm run build` 与 E2E；构建产物与源码保持一致。
+- 不提交 `node_modules/`、临时截图、调试日志。
+- Commit 规范：`<type>(<scope>): <subject>`，type 取 `feat|fix|refactor|docs|test|chore`，subject ≤50 字符；提交前确认。
+
+## 已知范围（V1）
+
+- 已实现：双图上传/粘贴/拖放、逻辑宽度校准、并排/叠加/滑动/热图、标尺、取色、手动框选、差异候选问题、确认/忽略/编辑、PNG/Markdown 导出、会话级 IndexedDB 自动保存。
+- 未实现（下一阶段）：复用 DSH 视觉模型的 AI 语义走查（需宿主 RPC）、完整版本历史与逐条复验、飞书交付。
+
+*最后更新: 2026-12-22*

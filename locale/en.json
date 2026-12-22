@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "UI Review",
+    "description": "Paste a design and implementation screenshot into a DSH right-sidebar panel to calibrate logical widths, compare side by side, overlay, swipe or view a diff heatmap, measure with a ruler and color picker, confirm issues and export an annotated PNG plus Markdown report. All comparison and storage stay local; images are not uploaded."
+  }
+}
