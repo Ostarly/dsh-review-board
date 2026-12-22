@@ -57,6 +57,13 @@ pnpm run test:e2e     # 浏览器端交互验证（需本机 Playwright）
 - 纯逻辑放 `geometry.js` / `diff.js` / `report.js`，可被 Node 单测直接 import。
 - 任何 UI 或交互改动必须重跑 `pnpm run build` 与 E2E；构建产物与源码保持一致。
 - 不提交 `node_modules/`、临时截图、调试日志。
+
+## Git 工作流（强制）
+
+- `main` 不允许直接推送。后续所有改动必须走：新建分支 → commit → push 分支 → 创建 PR → 开启 auto-merge 合入。
+- 分支命名：`feat/...`、`fix/...`、`docs/...`、`refactor/...`。
+- PR 默认 squash merge；开启 auto-merge 后不绕过规则手动直推 `main`。
+- auto-merge 失败、CI 不通过或存在冲突时，停留在 PR 上处理，不得改为直推 `main`。
 - Commit 规范：`<type>(<scope>): <subject>`，type 取 `feat|fix|refactor|docs|test|chore`，subject ≤50 字符；提交前确认。
 
 ## 已知范围（V1）
