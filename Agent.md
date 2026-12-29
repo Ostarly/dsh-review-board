@@ -20,7 +20,9 @@ dsh-ui-review/
 │   ├── client-entry.jsx     # 注册 Tab / 引导入口 / 顶部按钮
 │   ├── panel.jsx            # 走查工作台 React 组件
 │   ├── geometry.js          # 逻辑尺寸、校准、坐标映射（纯函数）
-│   ├── diff.js              # 像素差异与候选区域聚类（纯函数）
+│   ├── diff.js              # 有效交集、像素热图、未解释差异
+│   ├── elements.js          # 两侧独立提取轮廓、文字行配对与测量
+│   ├── annotations.js       # 根据测量项生成中英文注释
 │   ├── diff-worker.js       # Web Worker 入口
 │   ├── report.js            # Markdown 报告与导出数据（纯函数）
 │   ├── storage.js           # IndexedDB 自动保存
@@ -65,6 +67,12 @@ pnpm run test:e2e     # 浏览器端交互验证（需本机 Playwright）
 - PR 默认 squash merge；开启 auto-merge 后不绕过规则手动直推 `main`。
 - auto-merge 失败、CI 不通过或存在冲突时，停留在 PR 上处理，不得改为直推 `main`。
 - Commit 规范：`<type>(<scope>): <subject>`，type 取 `feat|fix|refactor|docs|test|chore`，subject ≤50 字符；提交前确认。
+
+## 走查质量门槛
+
+- 用已知位置、尺寸、颜色、增删的样本验证两侧独立包围盒和注释，不以检测数量代替正确性。
+- 热图不等于问题框。仅报告可见边界/采样色，未匹配区域不推断 CSS；不比较画布补白。
+- 验证真实字体、重复卡片、无变化、窄栏、导出与复检；不提交用户截图。
 
 ## 已知范围（V1）
 
