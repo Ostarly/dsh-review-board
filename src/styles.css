@@ -691,13 +691,21 @@ textarea.pver-input {
   background: var(--dsw-alias-label-tertiary, #8a919e);
 }
 
-.pver-issue-title {
+.pver-issue-copy {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.pver-issue-title {font-weight: 600;}
+.pver-note {color: var(--dsw-alias-label-secondary, #485164);}
+.pver-fix {color: var(--dsw-alias-state-business-primary, #375bb1);}
+.pver-issue-list .pver-issue {
+  flex-shrink: 0;
+  padding-block: 10px;
+  border-bottom-color: var(--dsw-alias-border-l2, #dde2e9);
 }
 
 .pver-sev {
@@ -735,8 +743,8 @@ textarea.pver-input {
 
 .pver-detail-row .pver-input {
   height: 26px;
-  width: auto;
-  flex: 1 1 80px;
+  width: 100%;
+  flex: none;
 }
 
 .pver-evidence {

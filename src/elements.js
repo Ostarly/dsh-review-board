@@ -32,7 +32,7 @@ function extract(data, w, h, clip) {
       if (row+1<bottom) add(i+w);
     }
     const width=end-left+1, height=last-y+1;
-    if (n<3 || (width>=right*0.96 && height>=(bottom-top)*0.96)) continue;
+    if (n<2 || (width>=right*0.96 && height>=(bottom-top)*0.96)) continue;
     const fill=n/(width*height);
     const part={x:left,y,width,height,color,labels:[label],n};
     if (width>=5 && height>=5 && fill<0.5 && n>=1.6*(width+height)) {
@@ -43,28 +43,58 @@ function extract(data, w, h, clip) {
     }
     if (fill>=0.64 && (width>=24 || height>=36 || (width>=14 && height>=14))) {
       elements.push({...part,kind:'fill'});
-    } else if (height<=40 && width<=38 && n>=4) glyphs.push(part);
+    } else if (height<=40 && width<=38) glyphs.push(part);
   }
   // Merge glyph cores on a common line. Avoid merging neighbouring rows or separate columns.
   const lines=[];
-  for (const part of glyphs) {
+  for (const part of glyphs.sort((a,b)=>a.x-b.x || a.y-b.y)) {
     let line;
     for(let k=lines.length-1;k>=0 && k>=lines.length-80;k--) {
       const l=lines[k];
       const overlap=Math.min(l.y+l.height,part.y+part.height)-Math.max(l.y,part.y);
       const gap=Math.max(l.x-part.x-part.width,part.x-l.x-l.width);
-      if (overlap>=0.55*Math.min(l.height,part.height) && gap<=Math.max(5,l.height*0.75) && contrast(l.color,part.color)<50) {line=l;break;}
+      if (overlap>=0.45*Math.min(l.height,part.height) && gap<=Math.max(9,l.height*0.7)) {line=l;break;}
     }
     if (!line) { lines.push({...part,kind:'detail'}); continue; }
     const x=Math.min(line.x,part.x);
     line.width=Math.max(line.x+line.width,part.x+part.width)-x;
     line.x=x;
-    line.height=Math.max(line.height,part.y+part.height-line.y);
+    const top=Math.min(line.y,part.y);
+    line.height=Math.max(line.y+line.height,part.y+part.height)-top;
+    line.y=top;
     line.n+=part.n;
     line.labels.push(...part.labels);
     if (line.labels.length>=3) line.kind='line';
   }
-  elements.push(...lines.filter(l=>l.n>=12 && l.width>=3 && l.height>=3));
+  // Dots and disconnected strokes can start a second run before a tall glyph bridges it.
+  for(let i=0;i<lines.length;i++) {
+    const a=lines[i];
+    for(let j=i+1;j<lines.length && lines[j].x<=a.x+a.width+9;) {
+      const b=lines[j];
+      const gap=Math.max(a.y-b.y-b.height,b.y-a.y-a.height);
+      if(gap>=0 && !(gap<=3 && Math.min(a.height,b.height)<=3 && b.x<a.x+a.width)) { j++; continue; }
+      const top=Math.min(a.y,b.y);
+      a.height=Math.max(a.y+a.height,b.y+b.height)-top;
+      a.y=top;
+      a.width=Math.max(a.width,b.x+b.width-a.x);
+      a.labels.push(...b.labels); a.n+=b.n;
+      if(a.labels.length>=3) a.kind='line';
+      lines.splice(j,1);
+    }
+  }
+  for(const line of lines) {
+    if(line.n<12 || line.width<3 || line.height<3) continue;
+    const labels=new Set(line.labels), counts=new Map();
+    let best=0;
+    for(let y=line.y;y<line.y+line.height;y++) for(let x=line.x;x<line.x+line.width;x++) {
+      const i=y*w+x;
+      if(!labels.has(owner[i])) continue;
+      const color=rgb(data,i), count=(counts.get(color)||0)+1;
+      counts.set(color,count);
+      if(count>best) {line.color=color;best=count;}
+    }
+    elements.push(line);
+  }
   return {owner,elements};
 }
 
@@ -118,6 +148,12 @@ export function matchElements(design, actual, w, h, clip, heat, threshold) {
     measure(left,a,indices); measure(right,b,indices);
     if(indices.size<Math.min(12,Math.ceil(el.n*0.4))) continue;
     for(const i of indices) residual[4*i+3]=0;
+    if(el.kind==='line') for(const box of [left,right]) {
+      if(!box) continue;
+      for(let y=box.y;y<box.y+box.height;y++) {
+        for(let x=box.x;x<box.x+box.width;x++) residual[4*(y*w+x)+3]=0;
+      }
+    }
     const region={...norm(el),kind:el.kind,design:norm(left),actual:norm(right),
       colors:[left?.color,right?.color],changed,pixels:indices.size};
     regions.push(region);
