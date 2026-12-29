@@ -7,6 +7,7 @@ import {
   getCompareLayout,
   getFitZoom,
   getDiffGridSize,
+  placeBadge,
   cmpRegionToImageRegion,
   imageRegionToCmpRect,
   measureTwoPoints,
@@ -168,6 +169,32 @@ test('unpaired additions do not invent a corresponding design box', () => {
   assert.equal(regions[0].design,null);
   assert.equal(regions[0].changed[0],'added');
   assert.equal(computeDiff(b,a,80,100).regions[0].actual,null);
+});
+
+test('adjacent badges stay disjoint and inside their respective panes',()=>{
+  const taken=[],bounds={left:10,right:200,top:0,bottom:160};
+  for(const y of [30,34,39]) {
+    const pos=placeBadge({x:5,y,width:120,height:14},20,16,bounds,taken);
+    assert.ok(pos && pos.x>=10 && pos.x+20<=200 && pos.y>=0 && pos.y+16<=160);
+  }
+  for(const a of taken) for(const b of taken) if(a!==b) assert.ok(Math.abs(a.x-b.x)>=20 || Math.abs(a.y-b.y)>=16);
+});
+
+test('a dense texture is not a full-width text row',()=>{
+  const w=375,h=360,a=makeRgba(w,h);
+  let seed=0;
+  for(let i=0;i<w*h;i++) {
+    seed=(seed*1664525+1013904223)>>>0;
+    const c=seed%256;
+    a.set([c,c,c,255],4*i);
+  }
+  const b=a.slice();
+  paintRect(a,w,30,150,315,50);
+  paintRect(b,w,30,158,315,50);
+  const {regions}=computeDiff(a,b,w,h,{threshold:12});
+  assert.equal(regions.length,1);
+  assert.equal(regions[0].kind,'fill');
+  assert.equal(regions[0].actual.height,50/h);
 });
 
 test('ignored top region removes candidates in that band', () => {

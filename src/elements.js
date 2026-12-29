@@ -9,6 +9,9 @@ function extract(data, w, h, clip) {
   const {right, top, bottom} = clip;
   const owner = new Int32Array(w*h), queue = new Int32Array(w*h);
   const elements = [], glyphs = [];
+  // Reject dense texture locally before sorting strokes; retain real components outside it.
+  const cols=Math.ceil(w/32), density=new Uint16Array(cols*Math.ceil(h/32));
+  const tile=(x,y)=>Math.floor(y/32)*cols+Math.floor(x/32);
   let label = 0;
   for (let y=top; y<bottom; y++) for (let x=0; x<right; x++) {
     const start = y*w+x;
@@ -43,16 +46,18 @@ function extract(data, w, h, clip) {
     }
     if (fill>=0.64 && (width>=24 || height>=36 || (width>=14 && height>=14))) {
       elements.push({...part,kind:'fill'});
-    } else if (height<=40 && width<=38) glyphs.push(part);
+    } else if (height<=40 && width<=38 && ++density[tile(left,y)]<=140) glyphs.push(part);
   }
   // Merge glyph cores on a common line. Avoid merging neighbouring rows or separate columns.
   const lines=[];
   for (const part of glyphs.sort((a,b)=>a.x-b.x || a.y-b.y)) {
+    if(density[tile(part.x,part.y)]>140) continue;
     let line;
     for(let k=lines.length-1;k>=0 && k>=lines.length-80;k--) {
       const l=lines[k];
       const overlap=Math.min(l.y+l.height,part.y+part.height)-Math.max(l.y,part.y);
       const gap=Math.max(l.x-part.x-part.width,part.x-l.x-l.width);
+      if(Math.max(l.y+l.height,part.y+part.height)-Math.min(l.y,part.y)>40) continue;
       if (overlap>=0.45*Math.min(l.height,part.height) && gap<=Math.max(9,l.height*0.7)) {line=l;break;}
     }
     if (!line) { lines.push({...part,kind:'detail'}); continue; }
@@ -72,7 +77,8 @@ function extract(data, w, h, clip) {
     for(let j=i+1;j<lines.length && lines[j].x<=a.x+a.width+9;) {
       const b=lines[j];
       const gap=Math.max(a.y-b.y-b.height,b.y-a.y-a.height);
-      if(gap>=0 && !(gap<=3 && Math.min(a.height,b.height)<=3 && b.x<a.x+a.width)) { j++; continue; }
+      if(Math.max(a.y+a.height,b.y+b.height)-Math.min(a.y,b.y)>40 ||
+        (gap>=0 && !(gap<=3 && Math.min(a.height,b.height)<=3 && b.x<a.x+a.width))) { j++; continue; }
       const top=Math.min(a.y,b.y);
       a.height=Math.max(a.y+a.height,b.y+b.height)-top;
       a.y=top;
@@ -132,13 +138,18 @@ export function matchElements(design, actual, w, h, clip, heat, threshold) {
   for(const left of a.elements) if(!used.has(left)) groups.push([left,null]);
   for(const right of b.elements) if(!used.has(right)) groups.push([null,right]);
   const residual=heat.slice(), regions=[];
+  const seen=new Uint8Array(w*h), indices=new Int32Array(w*h);
+  let count=0;
   const norm=r=>r && ({x:r.x/w,y:r.y/h,width:r.width/w,height:r.height/h});
-  function measure(el, side, indices) {
+  function measure(el, side) {
     if(!el) return;
     const labels=new Set(el.labels);
     for(let y=el.y;y<el.y+el.height;y++) for(let x=el.x;x<el.x+el.width;x++) {
       const i=y*w+x;
-      if(residual[4*i+3] && labels.has(side.owner[i])) indices.add(i);
+      if(!seen[i] && residual[4*i+3] && labels.has(side.owner[i])) {
+        seen[i]=1;
+        indices[count++]=i;
+      }
     }
   }
   for(const [left,right] of groups) {
@@ -152,10 +163,11 @@ export function matchElements(design, actual, w, h, clip, heat, threshold) {
       if(contrast(left.color,right.color)>colorTolerance) changed.push('color');
     }
     if(!changed.length) continue;
-    const indices=new Set();
-    measure(left,a,indices); measure(right,b,indices);
-    if(indices.size<Math.min(12,Math.ceil(el.n*0.4))) continue;
-    for(const i of indices) residual[4*i+3]=0;
+    count=0;
+    measure(left,a); measure(right,b);
+    for(let k=0;k<count;k++) seen[indices[k]]=0;
+    if(count<Math.min(12,Math.ceil(el.n*0.4))) continue;
+    for(let k=0;k<count;k++) residual[4*indices[k]+3]=0;
     if(el.kind==='line') for(const box of [left,right]) {
       if(!box) continue;
       for(let y=box.y;y<box.y+box.height;y++) {
@@ -163,7 +175,7 @@ export function matchElements(design, actual, w, h, clip, heat, threshold) {
       }
     }
     const region={...norm(el),kind:el.kind,design:norm(left),actual:norm(right),
-      colors:[left?.color,right?.color],changed,pixels:indices.size};
+      colors:[left?.color,right?.color],changed,pixels:count};
     regions.push(region);
   }
   return {regions,residual};

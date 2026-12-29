@@ -9,6 +9,7 @@ import {
 } from './report.js';
 
 const FONT = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif';
+import { placeBadge } from './geometry.js';
 const INK = '#15181e';
 const MUTED = '#5b6270';
 const LINE = '#dfe3ea';
@@ -170,6 +171,7 @@ export async function renderReportPng({
     ctx.strokeRect(offsetX + 0.5, offsetY + 0.5, imgW - 1, imgH - 1);
     ctx.restore();
 
+    const badges=[];
     exported.forEach((issue) => {
       const region = issue[regionKey];
       if (!region) return;
@@ -185,8 +187,10 @@ export async function renderReportPng({
       ctx.font = `700 12px ${FONT}`;
       const badgeW = ctx.measureText(number).width + 10;
       const badgeH = 18;
-      let badgeX = Math.max(columnX, Math.min(bx, columnX + colW - badgeW));
-      let badgeY = by >= offsetY + badgeH + 2 ? by - badgeH - 2 : by + 2;
+      const pos=placeBadge({x:bx,y:by,width:bw,height:bh},badgeW,badgeH,
+        {left:columnX,right:columnX+colW,top:imgTop,bottom:imgTop+imgAreaHeight},badges);
+      if(!pos) {ctx.restore();return;}
+      const {x:badgeX,y:badgeY}=pos;
       roundRect(ctx, badgeX, badgeY, badgeW, badgeH, 4);
       ctx.fillStyle = ACCENT;
       ctx.fill();

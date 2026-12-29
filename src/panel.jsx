@@ -8,6 +8,7 @@ import {
   getCompareLayout,
   getFitZoom,
   getDiffGridSize,
+  placeBadge,
   measureTwoPoints,
   imageRegionToCmpRect,
 } from './geometry.js';
@@ -932,35 +933,27 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   function focusIssue(issue) {
     if (!issue || !layout || !viewport.width || !viewport.height) return;
     const rects = [];
-    if (issue.designRegion) rects.push(imageRegionToCmpRect(issue.designRegion, layout.designRect));
-    if (issue.actualRegion) rects.push(imageRegionToCmpRect(issue.actualRegion, layout.actualRect));
+    for(const side of ['design','actual']) {
+      const region=issue[`${side}Region`], display=layout[`${side}Rect`];
+      if(!region) continue;
+      const rect=imageRegionToCmpRect(region,display);
+      if(mode==='side') {
+        rect.x+=(layout.width-display.width)/2;
+        rect.y+=(layout.height-display.height)/2;
+      }
+      rects.push(rect);
+    }
     if (rects.length === 0) return;
     const padX = 48;
     const padY = 80;
-    if (mode === 'side') {
-      const side = issue.actualRegion ? 'actual' : 'design';
-      const region = side === 'actual' ? issue.actualRegion : issue.designRegion;
-      const display = side === 'actual' ? layout.actualRect : layout.designRect;
-      const bw = Math.max(1, region.width * display.width);
-      const bh = Math.max(1, region.height * display.height);
-      const panels = computePanels(viewport.width, viewport.height, GAP);
-      const pane = panels[side];
-      const z = clamp(Math.min((pane.width - padX) / bw, (pane.height - padY) / bh), 0.2, 6);
-      const lcx = (region.x + region.width / 2) * display.width;
-      const lcy = (region.y + region.height / 2) * display.height;
-      setZoom(z);
-      setPanX(-(lcx - display.width / 2) * z);
-      setPanY(-(lcy - display.height / 2) * z);
-      userAdjustedRef.current = true;
-      return;
-    }
+    const availableWidth = mode==='side' ? (viewport.width-GAP)/2-padX : viewport.width-padX*2;
     const x0 = Math.min(...rects.map((r) => r.x));
     const y0 = Math.min(...rects.map((r) => r.y));
     const x1 = Math.max(...rects.map((r) => r.x + r.width));
     const y1 = Math.max(...rects.map((r) => r.y + r.height));
     const bw = Math.max(1, x1 - x0);
     const bh = Math.max(1, y1 - y0);
-    const z = clamp(Math.min((viewport.width - padX * 2) / bw, (viewport.height - padY) / bh), 0.2, 6);
+    const z = clamp(Math.min(availableWidth / bw, (viewport.height - padY) / bh), 0.02, 6);
     const cx = (x0 + x1) / 2;
     const cy = (y0 + y1) / 2;
     setZoom(z);
@@ -1261,6 +1254,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     const sideLogical = (side) => (side === 'design' ? designLogical : actualLogical);
     const issueNumbers = buildIssueNumberMap(issues);
     hitBoxes.current = [];
+    const badges=[];
 
     const drawImage = (asset, rect) => {
       ctx.imageSmoothingEnabled = true;
@@ -1297,10 +1291,10 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
         ctx.font = `700 ${selected ? 12 : 10}px ${font}`;
         const badgeW = ctx.measureText(number).width + 8;
         const badgeH = selected ? 18 : 15;
-        let badgeX = side==='actual' ? box.x+box.width-badgeW : box.x;
-        let badgeY = box.y - badgeH - 2;
-        if (badgeY < 2) badgeY = box.y + 2;
-        badgeX = clamp(badgeX,hit.min,hit.max-badgeW);
+        if (side==='design' && issue.actualRegion && (mode==='overlay'||mode==='heat')) {ctx.restore();continue;}
+        const pos=placeBadge(box,badgeW,badgeH,{left:hit.min,right:hit.max,top:0,bottom:height},badges,side==='actual');
+        if(!pos) {ctx.restore();continue;}
+        const {x:badgeX,y:badgeY}=pos;
         hitBoxes.current.push({...hit,x:badgeX,y:badgeY,width:badgeW,height:badgeH});
         roundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 4);
         ctx.fillStyle = color;
