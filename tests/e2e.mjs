@@ -567,9 +567,48 @@ try {
   await page.click('[data-action="fit"]');
   await page.locator('#sidebar').screenshot({path:path.join(artifactDir,'typography.png')});
   const notes=await page.locator('.pver-issue-copy').allTextContents();
-  console.log(notes);
-  assert.equal(notes.length,4);
+  assert.equal(notes.length,4,notes.join('\n'));
   for(const re of [/文字行.*向上10/,/文字行.*#AAB3CF → #FFBC56/,/边框.*#5D61CB → #DF5778/,/329×50 → 329×42/]) assert.ok(notes.some(s=>re.test(s)),String(re));
+  const box=await page.locator('.pver-canvas').boundingBox();
+  const scale=Math.min((box.height-48)/720,((box.width-16)/2-48)/375);
+  await page.mouse.click(box.x+(box.width*3+16)/4+(100-187.5)*scale,box.y+box.height/2+(63-360)*scale);
+  await page.waitForSelector('.pver-issue[data-selected="true"]');
+  assert.match(await page.inputValue('[data-field="issueDescription"]'),/向上10/);
+  await page.click('[data-action="confirm"]');
+  await page.check('[data-field="includePending"]');
+  const annotated=await clickDownload('[data-action="export-md"]','typography.md');
+  for(const note of await page.locator('.pver-note').allTextContents()) assert.ok(fs.readFileSync(annotated,'utf8').includes(note));
+  await clickDownload('[data-action="export-png"]','typography-report.png');
+  await page.click('[data-action="recheck"]');
+  await waitForDiffDone();
+  assert.equal(await page.locator('.pver-issue').count(),4);
+  assert.equal(await page.locator('.pver-issue[data-status="confirmed"]').count(),1);
+
+  // Light page with 2x / 3x exported assets and two identical adjacent rows.
+  for(const shift of [0,6]) {
+    await page.click('[data-action="clear"]');
+    for(const slot of ['design','actual']) {
+      const data=await page.evaluate(({slot,shift})=>{
+        const canvas=document.createElement('canvas'), ratio=slot==='actual'?3:2;
+        canvas.width=375*ratio; canvas.height=720*ratio;
+        const c=canvas.getContext('2d'); c.scale(ratio,ratio);
+        c.fillStyle='#ffffff'; c.fillRect(0,0,375,720);
+        c.fillStyle='#25272f'; c.font='bold 20px Arial'; c.fillText('My account',24,60);
+        for(const y of [118,184]) {
+          c.fillStyle='#e1e8f6'; c.beginPath(); c.roundRect(24,y,327,54,12); c.fill();
+          c.fillStyle='#25272f'; c.font='16px Arial';
+          c.fillText('Manage subscription',40+(slot==='actual'&&y===184?shift:0),y+32);
+        }
+        return canvas.toDataURL().split(',')[1];
+      },{slot,shift});
+      await page.setInputFiles(`[data-testid="pver-input-${slot}"]`,{name:`${slot}.png`,mimeType:'image/png',buffer:Buffer.from(data,'base64')});
+      await page.waitForSelector(`[data-testid="pver-card-${slot}"] img`);
+    }
+    await page.click('[data-action="enter"]'); await waitForDiffDone();
+    const rows=await page.locator('.pver-issue-copy').allTextContents();
+    assert.equal(rows.length,shift?1:0,rows.join('\n'));
+    if(shift) assert.match(rows[0],/向右6/);
+  }
 
   assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join('\n')}`);
   console.log(`E2E_OK: detected=${detectedCount}, artifacts=${artifactDir}`);

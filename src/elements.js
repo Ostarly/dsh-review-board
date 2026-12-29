@@ -85,14 +85,21 @@ function extract(data, w, h, clip) {
   for(const line of lines) {
     if(line.n<12 || line.width<3 || line.height<3) continue;
     const labels=new Set(line.labels), counts=new Map();
-    let best=0;
+    const bg=rgb(data,line.y*w+Math.max(0,line.x-2));
+    let best=0, inkLeft=right, inkRight=-1, inkTop=bottom, inkBottom=-1;
     for(let y=line.y;y<line.y+line.height;y++) for(let x=line.x;x<line.x+line.width;x++) {
       const i=y*w+x;
       if(!labels.has(owner[i])) continue;
       const color=rgb(data,i), count=(counts.get(color)||0)+1;
+      const delta=contrast(color,bg);
+      if(delta<36) continue;
+      inkLeft=Math.min(inkLeft,x); inkRight=Math.max(inkRight,x);
+      inkTop=Math.min(inkTop,y); inkBottom=Math.max(inkBottom,y);
       counts.set(color,count);
-      if(count>best) {line.color=color;best=count;}
+      const weight=delta*delta*Math.sqrt(count);
+      if(weight>best) {line.color=color;best=weight;}
     }
+    if(line.kind==='line' && inkRight>=inkLeft) Object.assign(line,{x:inkLeft,y:inkTop,width:inkRight-inkLeft+1,height:inkBottom-inkTop+1});
     elements.push(line);
   }
   return {owner,elements};
@@ -141,7 +148,8 @@ export function matchElements(design, actual, w, h, clip, heat, threshold) {
     else {
       if(left.x!==right.x || left.y!==right.y) changed.push('position');
       if(left.width!==right.width || left.height!==right.height) changed.push('size');
-      if(contrast(left.color,right.color)>threshold) changed.push('color');
+      const colorTolerance=clip.resampled && el.kind==='line' ? Math.max(32,threshold) : threshold;
+      if(contrast(left.color,right.color)>colorTolerance) changed.push('color');
     }
     if(!changed.length) continue;
     const indices=new Set();

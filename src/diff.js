@@ -45,6 +45,18 @@ export function computeDiff(designData, actualData, width, height, options = {})
   let changedPixels = 0;
   let comparedPixels = 0;
   const { threshold } = opts;
+  // When two different export densities are downsampled, a one-pixel edge can
+  // differ solely due to antialiasing. Keep strong interior changes and shifts.
+  function similarNeighbour(data, other, x, y) {
+    const j=4*(y*w+x);
+    for(let row=Math.max(y-1,topRow);row<=Math.min(y+1,bottomRow-1);row++) {
+      for(let col=Math.max(x-1,0);col<=Math.min(x+1,right-1);col++) {
+        const k=4*(row*w+col);
+        if(Math.max(Math.abs(data[j]-other[k]),Math.abs(data[j+1]-other[k+1]),Math.abs(data[j+2]-other[k+2]))<=threshold) return true;
+      }
+    }
+    return false;
+  }
 
   for (let y = topRow; y < bottomRow; y++) {
     for (let x = 0; x < right; x++) {
@@ -57,6 +69,7 @@ export function computeDiff(designData, actualData, width, height, options = {})
       if (da > 0) d = Math.max(d, da);
       comparedPixels++;
       if (d <= threshold) continue;
+      if(options.resampled && (d<32 || (similarNeighbour(designData,actualData,x,y) && similarNeighbour(actualData,designData,x,y)))) continue;
       changedPixels++;
       const t = clamp((d - threshold) / (255 - threshold), 0, 1);
       heat[i] = 255;
@@ -65,7 +78,7 @@ export function computeDiff(designData, actualData, width, height, options = {})
       heat[i + 3] = Math.round(150 + 85 * t);
     }
   }
-  const clip = {top:topRow,bottom:bottomRow,right};
+  const clip = {top:topRow,bottom:bottomRow,right,resampled:options.resampled};
   const {regions,residual} = changedPixels ? matchElements(designData,actualData,w,h,clip,heat,threshold) : {regions:[],residual:heat};
   for (let y = topRow; y < bottomRow; y++) {
     for (let x = 0; x < right; x++) {

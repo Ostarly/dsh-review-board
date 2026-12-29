@@ -880,6 +880,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
       const actualData = rasteriseForDiff(actualImage, layout.actualRect, layout, grid);
       const options = {
         threshold: 12,
+        resampled: Math.abs(designImage.width/layout.designRect.width-actualImage.width/layout.actualRect.width)>0.01,
         overlapWidth: Math.floor(Math.min(layout.designRect.width,layout.actualRect.width)*gridScale + 1e-6),
         overlapHeight: Math.floor(Math.min(layout.designRect.height,layout.actualRect.height)*scaleY + 1e-6),
         ignoreTop: Math.round(ignoreTop * scaleY),
