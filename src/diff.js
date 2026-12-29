@@ -4,6 +4,7 @@
  */
 
 import { clamp } from './geometry.js';
+import { matchElements } from './elements.js';
 
 function readOptions(options) {
   return {
@@ -35,7 +36,8 @@ export function computeDiff(designData, actualData, width, height, options = {})
   }
   const heat = new Uint8ClampedArray(expected);
   const topRow = clamp(opts.ignoreTop, 0, h);
-  const bottomRow = Math.max(topRow, h - clamp(opts.ignoreBottom, 0, h));
+  const bottomRow = Math.max(topRow, Math.min(h, options.overlapHeight ?? h) - clamp(opts.ignoreBottom, 0, h));
+  const right = clamp(options.overlapWidth ?? w, 0, w);
   const bs = opts.blockSize;
   const bw = Math.ceil(w / bs);
   const bh = Math.ceil(h / bs);
@@ -45,7 +47,7 @@ export function computeDiff(designData, actualData, width, height, options = {})
   const { threshold } = opts;
 
   for (let y = topRow; y < bottomRow; y++) {
-    for (let x = 0; x < w; x++) {
+    for (let x = 0; x < right; x++) {
       const i = (y * w + x) * 4;
       const dr = Math.abs(designData[i] - actualData[i]);
       const dg = Math.abs(designData[i + 1] - actualData[i + 1]);
@@ -61,6 +63,13 @@ export function computeDiff(designData, actualData, width, height, options = {})
       heat[i + 1] = Math.round(196 - 151 * t);
       heat[i + 2] = Math.round(0 + 60 * t);
       heat[i + 3] = Math.round(150 + 85 * t);
+    }
+  }
+  const clip = {top:topRow,bottom:bottomRow,right};
+  const {regions,residual} = changedPixels ? matchElements(designData,actualData,w,h,clip,heat,threshold) : {regions:[],residual:heat};
+  for (let y = topRow; y < bottomRow; y++) {
+    for (let x = 0; x < right; x++) {
+      if (!residual[4*(y*w+x)+3]) continue;
       const bx = Math.floor(x / bs);
       const by = Math.floor(y / bs);
       blockCounts[by * bw + bx]++;
@@ -73,7 +82,6 @@ export function computeDiff(designData, actualData, width, height, options = {})
     if (blockCounts[i] >= opts.minBlockPixels) marked[i] = 1;
   }
   const visited = new Uint8Array(bw * bh);
-  const regions = [];
   const stack = [];
   for (let by = 0; by < bh; by++) {
     for (let bx = 0; bx < bw; bx++) {
@@ -111,10 +119,13 @@ export function computeDiff(designData, actualData, width, height, options = {})
         }
       }
       if (pixels < opts.minRegionPixels) continue;
-      let x0 = minBx * bs;
-      let y0 = Math.max(minBy * bs, topRow);
-      let x1 = Math.min((maxBx + 1) * bs, w);
-      let y1 = Math.min((maxBy + 1) * bs, bottomRow);
+      let x0=w, y0=h, x1=0, y1=0;
+      for(let y=minBy*bs;y<Math.min((maxBy+1)*bs,bottomRow);y++) {
+        for(let x=minBx*bs;x<Math.min((maxBx+1)*bs,right);x++) {
+          if(!residual[4*(y*w+x)+3]) continue;
+          x0=Math.min(x0,x); x1=Math.max(x1,x+1); y0=Math.min(y0,y); y1=Math.max(y1,y+1);
+        }
+      }
       if (x1 - x0 < 1 || y1 - y0 < 1) continue;
       regions.push({
         x: x0 / w,
@@ -127,7 +138,7 @@ export function computeDiff(designData, actualData, width, height, options = {})
     }
   }
 
-  regions.sort((a, b) => b.pixels - a.pixels || b.blocks - a.blocks);
+  regions.sort((a, b) => Number(!!b.kind)-Number(!!a.kind) || b.pixels-a.pixels);
   return {
     width: w,
     height: h,

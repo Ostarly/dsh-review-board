@@ -61,7 +61,7 @@ export function createDiffRunner() {
         } catch {
           pending.delete(id);
           // Fallback with fresh copies; original buffers may have been transferred only on success.
-          computeDiff(design, actual, width, height, options).then(resolve, reject);
+          Promise.resolve().then(() => computeDiff(design, actual, width, height, options)).then(resolve, reject);
         }
       });
     },
