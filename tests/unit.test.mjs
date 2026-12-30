@@ -15,6 +15,9 @@ import {
   rgbToHex,
 } from '../src/geometry.js';
 import { computeDiff } from '../src/diff.js';
+import {VisionService} from '../index.js';
+import {parseFindings,semanticIssues,validMeasurements} from '../src/vision.js';
+import { groupIssues, mergeResults, verifyVersion } from '../src/review.js';
 import { annotate } from '../src/annotations.js';
 import {
   buildIssueNumberMap,
@@ -171,6 +174,40 @@ test('unpaired additions do not invent a corresponding design box', () => {
   assert.equal(computeDiff(b,a,80,100).regions[0].actual,null);
 });
 
+test('recolored thin rounded outline retains both full bounds and a separate interior change', () => {
+  const a=makeRgba(160,100), b=makeRgba(160,100);
+  for (const image of [a,b]) {
+    const color=image===a?[210,210,210,255]:[186,40,69,255];
+    for(let y=0;y<40;y++) {
+      const inset=[8,5,3,2,1,1,1,0][Math.min(y,39-y)] ?? 0;
+      const stroke=[112,3,2,1][Math.min(y,39-y)] ?? 1;
+      paintRect(image,160,16+inset,20+y,stroke,1,color);
+      paintRect(image,160,144-inset-stroke,20+y,stroke,1,color);
+    }
+  }
+  paintRect(b,160,60,32,35,14);
+  const {regions,heat}=computeDiff(a,b,160,100,{threshold:12});
+  assert.equal(regions.length,2);
+  const outline=regions.find(r=>r.kind==='border');
+  assert.deepEqual(outline.design,{x:0.1,y:0.2,width:0.8,height:0.4});
+  assert.deepEqual(outline.actual,outline.design);
+  assert.deepEqual(outline.changed,['color']);
+  assert.deepEqual(outline.colors,[0xd2d2d2,0xba2845]);
+  assert.ok(regions.some(r=>r.changed?.includes('added')));
+  assert.ok(heat[(20*160+80)*4+3]);
+});
+
+test('parallel rules with no sides are not combined into an outline',()=>{
+  const a=makeRgba(160,100), b=makeRgba(160,100);
+  for(const y of [20,59]) {
+    paintRect(a,160,24,y,112,1,[210,210,210,255]);
+    paintRect(b,160,24,y,112,1);
+  }
+  const {regions}=computeDiff(a,b,160,100,{threshold:12});
+  assert.equal(regions.length,2);
+  assert.ok(regions.every(r=>r.kind!=='border'));
+});
+
 test('adjacent badges stay disjoint and inside their respective panes',()=>{
   const taken=[],bounds={left:10,right:200,top:0,bottom:160};
   for(const y of [30,34,39]) {
@@ -307,4 +344,91 @@ test('zh and en dictionaries stay in sync', () => {
     assert.ok(zh[key].trim().length > 0, `empty zh value for ${key}`);
     assert.ok(en[key].trim().length > 0, `empty en value for ${key}`);
   }
+});
+
+const frame=getCompareLayout({width:400,height:800},{width:400,height:800});
+function moving(kind,x,y,w,h,dx=0,color=false) {
+  const design={x:x/400,y:y/800,width:w/400,height:h/800};
+  const actual={...design,x:(x+dx)/400,y:(y-10)/800};
+  return {...actual,design,actual,kind,pixels:100,colors:[0xAAB3CF,0xFFBC56],changed:color?['position','color']:['position']};
+}
+test('one aligned card move, separate color and relative offset, independent adjacent card',()=>{
+  const card=[moving('border',20,100,350,120),moving('fill',21,101,348,118),moving('line',36,120,120,20)];
+  const groups=groupIssues(card,frame,'zh');
+  assert.equal(groups.length,1);
+  assert.equal(groups[0].count,1);
+  const combined=groupIssues([...card,moving('line',36,170,180,14,0,true)],frame,'zh');
+  assert.equal(combined[0].count,2);
+  assert.equal(combined[0].description.match(/向上10/g).length,1);
+  assert.match(combined[0].description,/#AAB3CF → #FFBC56/);
+  const other=groupIssues([...card,moving('detail',200,160,12,12,6),moving('fill',20,252,350,120)],frame,'zh');
+  assert.equal(other.length,2);
+  assert.match(other[0].description,/向右6/);
+  assert.equal(other[0].description.match(/向上10/g).length,1);
+  assert.equal(verifyVersion(combined,groups).changed.length,1);
+  assert.equal(verifyVersion(groups,[]).absent.length,1);
+  assert.equal(verifyVersion(groups,[...groups,...groups]).added.length,1);
+});
+
+test('group identity survives language changes, but not changed color evidence',()=>{
+  const region=moving('line',50,200,100,20,0,true);
+  const [zhIssue]=groupIssues([region],frame,'zh');
+  const enIssues=groupIssues([region],frame,'en');
+  const edited={...zhIssue,status:'confirmed',title:'Reviewed'};
+  assert.equal(mergeResults([edited],enIssues)[0],edited);
+  assert.equal(verifyVersion([zhIssue],enIssues).same.length,1);
+  const changed=groupIssues([{...region,colors:[0xAAB3CF,0x001122]}],frame);
+  assert.equal(mergeResults([edited],changed)[0].status,'pending');
+});
+
+test('a thin independent interior line is retained, including when a card moves',()=>{
+  const line={x:100/400,y:130/800,width:150/400,height:1/800,pixels:45};
+  const [issue]=groupIssues([moving('fill',20,100,350,120),line],frame);
+  assert.equal(issue.count,2);
+});
+
+test('only bounded, typed semantic findings can be displayed',()=>{
+  const row={role:'title',kind:'copy',ref:1};
+  for(const invalid of [{...row,ref:0},{...row,ref:2},{...row,role:'constructor'},{...row,kind:'CSS'},
+    {...row,html:'<b>'},{kind:'icon',role:'icon',box:[0,0,2,1]},{kind:'icon',role:'icon',box:[0,0,0,1]}]) {
+    assert.throws(()=>parseFindings(JSON.stringify([invalid]),1));
+  }
+  assert.throws(()=>parseFindings(JSON.stringify(Array(17).fill(row)),1));
+  const [base]=groupIssues([moving('line',10,10,80,20)],frame);
+  const rows=parseFindings(JSON.stringify([row,row]),1);
+  assert.equal(rows.length,1);
+  const [issue]=semanticIssues(rows,[base],'zh','Stub');
+  assert.equal(issue.relatedId,base.id);assert.equal(issue.status,'pending');assert.equal(issue.source,'ai');
+  assert.equal(validMeasurements([{ref:1,category:'layout',design:null,actual:[0,0,1,1],text:'edited'}]),false);
+});
+
+test('Host refuses unconfirmed, cancelled, non-owner and text routes before storing attachments',async()=>{
+  let saved=0,calls=0;
+  const ctx={invocation:{peer:{principal:{kind:'owner'}}},attachments:{async admitPromptContent(parts){saved++;return parts;}},
+    llm:{listProviders:()=>[{id:'p'}],listModels:async()=>[{id:'vision'},{id:'text'}],
+      resolveModelInfo:async(_,id)=>({inputModalities:id==='vision'?['image']:['text']}),
+      prepareCall:async config=>({config,inputModalities:['image'],async *stream(options){
+        calls++;assert.equal(options.messages[0].content.length,3);assert.equal(options.tools,undefined);
+        yield {type:'text-delta',text:'['};yield {type:'text-delta',text:']'};
+      }})}};
+  const service=new VisionService(ctx),signal=new AbortController().signal;
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRfcAAAAASUVORK5CYII=';
+  const req={provider:'p',model:'vision',images:[png,png],local:[],confirmed:true};
+  assert.deepEqual(await service.models(signal),[{provider:'p',model:'vision'}]);
+  await assert.rejects(service.inspect({...req,confirmed:false},signal));
+  await assert.rejects(service.inspect({...req,model:'text'},signal));
+  await assert.rejects(service.inspect(req,AbortSignal.abort()));
+  ctx.invocation.peer.principal.kind='guest';await assert.rejects(service.inspect(req,signal));
+  assert.equal(saved,0);assert.equal(calls,0);
+  ctx.invocation.peer.principal.kind='owner';assert.deepEqual(await service.inspect(req,signal),[]);
+  assert.equal(saved,1);assert.equal(calls,1);
+});
+
+test('nested button and text share the inner move without double billing it',()=>{
+  const [issue]=groupIssues([moving('border',20,100,350,120),moving('fill',40,130,200,55,6),
+    moving('line',60,140,100,18,6,true)],frame);
+  assert.equal(issue.count,3);
+  assert.equal(issue.description.match(/向右6/g).length,1);
+  assert.equal(issue.description.match(/向上10/g).length,1);
+  assert.match(issue.description,/#FFBC56/);
 });

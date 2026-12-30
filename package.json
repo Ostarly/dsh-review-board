@@ -12,6 +12,7 @@
   },
   "files": [
     "index.js",
+    "src/vision.js",
     "lib/client.js",
     "cordis.patch.yml",
     "locale/*.json",

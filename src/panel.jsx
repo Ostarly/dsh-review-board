@@ -7,19 +7,19 @@ import {
   getLogicalSize,
   getCompareLayout,
   getFitZoom,
-  getDiffGridSize,
   placeBadge,
   measureTwoPoints,
   imageRegionToCmpRect,
 } from './geometry.js';
 import { createDiffRunner } from './diff-runner.js';
-import { annotate } from './annotations.js';
+import { VisionPanel } from './vision-panel.jsx';
+import { analyze } from './analysis.js';
+import { mergeResults, coordinates } from './review.js';
 import {
   loadImageFile,
   loadImageBlob,
   disposeAsset,
   sampleImageAtLogical,
-  rasteriseForDiff,
   createHeatCanvas,
   downloadBlob,
   readClipboardImage,
@@ -36,11 +36,8 @@ import {
   countIssuesByStatus,
 } from './report.js';
 import {
-  saveTask,
-  saveImageRecord,
-  removeImageRecord,
+  saveSnapshot,
   loadTaskState,
-  clearTaskState,
 } from './storage.js';
 import {
   UploadIcon,
@@ -56,7 +53,7 @@ import {
 } from './icons.jsx';
 
 const GAP = 16;
-const CATEGORIES = ['visual', 'layout', 'spacing', 'size', 'typography', 'color', 'radius', 'icon', 'content', 'i18n', 'manual'];
+const CATEGORIES = ['visual', 'layout', 'spacing', 'size', 'typography', 'color', 'radius', 'icon', 'border', 'content', 'i18n', 'manual'];
 const SEVERITIES = ['P0', 'P1', 'P2', 'P3'];
 
 const defaultUseTabInfo = () => ({
@@ -163,18 +160,10 @@ function roundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// Rechecks use both boxes, not the centre of one (a label can sit inside a button).
-function mergeResults(previous, fresh) {
-  const ids = new Set(fresh.map(item => item.id));
-  const kept = previous.filter(item => item.source !== 'diff' || ids.has(item.id) || item.status !== 'pending');
-  const existing = new Set(kept.map(item => item.id));
-  return kept.concat(fresh.filter(item => !existing.has(item.id)));
-}
-
 /**
  * UI Review workbench rendered inside the DSH right sidebar tab body.
  */
-export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFullscreen, getLang, sessionId }) {
+export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFullscreen, getLang, sessionId, controller, onSnapshot, vision, theme, jump, onJump }) {
   const t = typeof tProp === 'function' ? tProp : (key) => key;
   const tabInfo = useTabInfo();
   const currentLang = () => {
@@ -186,6 +175,8 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     }
   };
 
+  const [designId,setDesignId]=useState(sessionId);
+  const [checked,setChecked]=useState(false);
   const [designImage, setDesignImage] = useState(null);
   const [actualImage, setActualImage] = useState(null);
   const [view, setView] = useState('setup');
@@ -224,6 +215,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   const [error, setError] = useState(null);
   const [toast, setToast] = useState(null);
   const [saveState, setSaveState] = useState('idle');
+  const restoreFailed=useRef(false);
   const [restored, setRestored] = useState(false);
   const [activeSlot, setActiveSlot] = useState('design');
   const [dragOverSlot, setDragOverSlot] = useState(null);
@@ -261,7 +253,15 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     () => (designLogical && actualLogical ? getCompareLayout(designLogical, actualLogical, alignByWidth) : null),
     [designLogical, actualLogical, alignByWidth],
   );
-  const selectedIssue = issues.find((issue) => issue.id === selectedIssueId) || null;
+  const tr = (zh,en) => currentLang()==='zh' ? zh : en;
+  const [filters,setFilters]=useState({});
+  const [part,setPart]=useState(null);
+  const [dismissed,setDismissed]=useState([]);
+  const level=i=>['P0','P1'].includes(i.severity)?'high':i.severity==='P2'?'medium':'low';
+  const filtered=useMemo(()=>issues.filter(i=>(!filters.level || filters.level===level(i)) && (!filters.status || filters.status===i.status) &&
+    (!filters.severity || filters.severity===i.severity) &&
+    (!filters.category || filters.category===i.category || i.tags?.includes(filters.category))),[issues,filters]);
+  const selectedIssue = filtered.find((issue) => issue.id === selectedIssueId) || null;
   const counts = useMemo(() => countIssuesByStatus(issues), [issues]);
   const isNarrow = rootWidth > 0 && rootWidth <= 820;
 
@@ -289,11 +289,12 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   function invalidateDiff(removeIssues = true) {
     diffSeqRef.current++;
     setHeat(null);
+    setChecked(false);
     setDiffState({ status: 'idle', count: 0, changed: 0, message: null });
     if (removeIssues) {
+      setDismissed([]);
       setIssues((prev) => {
-        if (!prev.some((issue) => issue.source === 'diff')) return prev;
-        return prev.filter((issue) => issue.source !== 'diff');
+        return prev.filter((issue) => issue.source === 'manual');
       });
       const selected = issues.find((issue) => issue.id === selectedIssueId);
       if (selected && selected.source === 'diff') setSelectedIssueId(null);
@@ -303,7 +304,9 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   function invalidateResults() {
     diffSeqRef.current++;
     setHeat(null);
+    setChecked(false);
     setDiffState({ status: 'idle', count: 0, changed: 0, message: null });
+    setDismissed([]); setFilters({}); setPart(null);
     setIssues([]);
     setSelectedIssueId(null);
   }
@@ -324,9 +327,11 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
       setDesignImage(null);
       setActualImage(null);
       setView('setup');
+      setDismissed([]); setFilters({}); setPart(null);
       setIssues([]);
       setSelectedIssueId(null);
       setHeat(null);
+      setChecked(false);
       setDiffState({ status: 'idle', count: 0, changed: 0, message: null });
       setMeasure(null);
       setRulerStart(null);
@@ -379,6 +384,9 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
           if (Number.isFinite(Number(task.opacity))) setOpacity(clamp(Number(task.opacity), 0, 100));
           if (Number.isFinite(Number(task.swipeX))) setSwipeX(clamp(Number(task.swipeX), 0.02, 0.98));
           if (typeof task.includePending === 'boolean') setIncludePending(task.includePending);
+          setDesignId(task.designId || sessionId);
+          setChecked(task.checked || false);
+          setDismissed(task.dismissed || []);
           if (Array.isArray(task.issues)) setIssues(task.issues);
           if (Number.isFinite(Number(task.createdAt))) setCreatedAt(Number(task.createdAt));
         }
@@ -417,7 +425,9 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
           userAdjustedRef.current = false;
         }
       } catch {
-        // Storage failure must not block the local workbench.
+        // Never overwrite an unreadable previous task with an empty initial state.
+        restoreFailed.current=true;
+        setSaveState('failed');
       } finally {
         if (!cancelled) setRestored(true);
       }
@@ -448,64 +458,30 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     return () => observer.disconnect();
   }, []);
 
-  // Persist image slots locally (per session), skipping the restored baseline write.
-  useEffect(() => {
-    if (!restored || !sessionId) return undefined;
-    const baseline = persistedImagesRef.current;
-    if (baseline.sessionId !== sessionId) return undefined;
-    if (designImage === baseline.design && actualImage === baseline.actual) return undefined;
-    const handle = setTimeout(() => {
-      const current = persistedImagesRef.current;
-      if (current.sessionId !== sessionId) return;
-      const pending = [];
-      if (designImage !== current.design) {
-        current.design = designImage;
-        pending.push(designImage
-          ? saveImageRecord(sessionId, 'design', designImage)
-          : removeImageRecord(sessionId, 'design'));
-      }
-      if (actualImage !== current.actual) {
-        current.actual = actualImage;
-        pending.push(actualImage
-          ? saveImageRecord(sessionId, 'actual', actualImage)
-          : removeImageRecord(sessionId, 'actual'));
-      }
-      if (pending.length === 0) return;
+  const snapshot=useMemo(()=>({design:designImage,actual:actualImage,task:{
+    taskName,platform,designLogicalWidth,actualLogicalWidth,alignByWidth,ignoreTop,ignoreBottom,
+    mode,view,toolTarget,opacity,swipeX,includePending,issues,createdAt,dismissed,designId,checked,
+  }}),[designImage,actualImage,taskName,platform,designLogicalWidth,actualLogicalWidth,alignByWidth,
+    ignoreTop,ignoreBottom,mode,view,toolTarget,opacity,swipeX,includePending,issues,createdAt,dismissed,designId,checked]);
+  useEffect(()=>{
+    if(!restored || !sessionId || restoreFailed.current) return;
+    const flush=async()=>{
       setSaveState('saving');
-      Promise.all(pending).then(() => setSaveState('saved')).catch(() => setSaveState('failed'));
-    }, 300);
-    return () => clearTimeout(handle);
-  }, [restored, sessionId, designImage, actualImage]);
+      const baseline=persistedImagesRef.current;
+      const next={sessionId,design:snapshot.design,actual:snapshot.actual};
+      persistedImagesRef.current=next;
+      try {await saveSnapshot(sessionId,snapshot,baseline);}
+      catch(error) {persistedImagesRef.current={sessionId};throw error;}
+      setSaveState('saved');
+    };
+    onSnapshot?.(snapshot);
+    const handle={snapshot,flush};
+    if(controller) controller.current=handle;
+    // Enqueue writes immediately so a fast reload cannot lose the last edit.
+    flush().catch(()=>setSaveState('failed'));
+    return ()=>{if(controller?.current===handle) controller.current=null;};
+  },[restored,sessionId,snapshot]);
 
-  useEffect(() => {
-    if (!restored || !sessionId) return undefined;
-    const handle = setTimeout(() => {
-      saveTask(sessionId, {
-        taskName,
-        platform,
-        designLogicalWidth,
-        actualLogicalWidth,
-        alignByWidth,
-        ignoreTop,
-        ignoreBottom,
-        mode,
-        view,
-        toolTarget,
-        opacity,
-        swipeX,
-        includePending,
-        issues,
-        createdAt,
-      }).then(() => setSaveState('saved')).catch(() => setSaveState('failed'));
-    }, 500);
-    return () => clearTimeout(handle);
-  }, [
-    restored, sessionId, taskName, platform, designLogicalWidth, actualLogicalWidth,
-    alignByWidth, ignoreTop, ignoreBottom, mode, view, toolTarget, opacity, swipeX,
-    includePending, issues, createdAt,
-  ]);
-
-  // Measure the canvas wrap while the workspace is visible.
   useEffect(() => {
     if (view !== 'workspace') return undefined;
     const wrap = wrapRef.current;
@@ -658,6 +634,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     if (slot === 'design') {
       const prev = designRef.current;
       designRef.current = asset;
+      setDesignId(asset.id);
       setDesignImage(asset);
       setDesignLogicalWidth(suggestLogicalWidth(asset.width));
       if (prev && prev !== asset) disposeAsset(prev);
@@ -729,8 +706,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     setView('setup');
     setActiveSlot(slot);
     userAdjustedRef.current = false;
-    if (persistedImagesRef.current.sessionId === sessionId) persistedImagesRef.current[slot] = null;
-    if (sessionId) removeImageRecord(sessionId, slot).catch(() => {});
+
   }
 
   async function pasteFromClipboard(slot) {
@@ -803,9 +779,6 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     diffSeqRef.current++;
     fileReqRef.current.design++;
     fileReqRef.current.actual++;
-    if (persistedImagesRef.current.sessionId === sessionId) {
-      persistedImagesRef.current = { sessionId, design: null, actual: null };
-    }
     disposeAsset(designRef.current);
     disposeAsset(actualRef.current);
     designRef.current = null;
@@ -824,6 +797,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     setToolTarget('actual');
     setOpacity(50);
     setSwipeX(0.5);
+    setDismissed([]); setFilters({}); setPart(null);
     setIssues([]);
     setSelectedIssueId(null);
     setMeasure(null);
@@ -831,6 +805,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     setRulerHover(null);
     setPick(null);
     setHeat(null);
+    setChecked(false);
     setDiffState({ status: 'idle', count: 0, changed: 0, message: null });
     setView('setup');
     setError(null);
@@ -839,7 +814,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     setIncludePending(false);
     setCreatedAt(Date.now());
     userAdjustedRef.current = false;
-    if (sessionId) clearTaskState(sessionId).catch(() => {});
+
     showToast(t('storage.cleared'));
   }
 
@@ -874,42 +849,13 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     try {
       await new Promise((resolve) => setTimeout(resolve, 0));
       if(sequence !== diffSeqRef.current) return;
-      const grid = getDiffGridSize(layout, 2048);
-      const gridScale = grid.width / layout.width;
-      const scaleY = grid.height / layout.height;
-      const designData = rasteriseForDiff(designImage, layout.designRect, layout, grid);
-      const actualData = rasteriseForDiff(actualImage, layout.actualRect, layout, grid);
-      const options = {
-        threshold: 12,
-        resampled: Math.abs(designImage.width/layout.designRect.width-actualImage.width/layout.actualRect.width)>0.01,
-        overlapWidth: Math.floor(Math.min(layout.designRect.width,layout.actualRect.width)*gridScale + 1e-6),
-        overlapHeight: Math.floor(Math.min(layout.designRect.height,layout.actualRect.height)*scaleY + 1e-6),
-        ignoreTop: Math.round(ignoreTop * scaleY),
-        ignoreBottom: Math.round(ignoreBottom * scaleY),
-        blockSize: Math.max(4, Math.round(8 * gridScale)),
-        minBlockPixels: 5,
-        minRegionPixels: 12,
-        maxRegions: 80,
-      };
-      const result = await diffRunnerRef.current.run(designData, actualData, grid.width, grid.height, options);
+      const {result,gridScale,fresh}=await analyze(diffRunnerRef.current,designImage,actualImage,layout,ignoreTop,ignoreBottom,currentLang());
       if (sequence !== diffSeqRef.current) return;
       const heatCanvas = createHeatCanvas(result.heat, result.width, result.height);
-      const fresh = result.regions
-        .map((region) => {
-          const note = annotate(region, layout, currentLang());
-          return {
-            id: `diff-${region.kind || 'residual'}-${JSON.stringify([note.designRegion,note.actualRegion])}`,
-            source: 'diff',
-            ...note,
-            evidenceLevel: 'C',
-            status: 'pending',
-            pixels: region.pixels,
-          };
-        })
-        .filter((issue) => issue.designRegion || issue.actualRegion);
       setHeat({ canvas: heatCanvas, width: result.width, height: result.height, scale: gridScale });
-      setIssues((prev) => mergeResults(prev, fresh));
-      setDiffState({ status: 'done', count: result.regions.length, changed: result.changedPixels, message: null });
+      setIssues((prev) => mergeResults(prev, fresh).filter(i=>!dismissed.includes(i.id)));
+      setChecked(true);
+      setDiffState({ status: 'done', count: fresh.length, changed: result.changedPixels, message: null });
     } catch (err) {
       if (sequence !== diffSeqRef.current) return;
       setHeat(null);
@@ -961,6 +907,18 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     setPanY(-(cy - layout.height / 2) * z);
     userAdjustedRef.current = true;
   }
+
+  useEffect(()=>{
+    if(jump && restored && layout && view==='setup') {enterWorkspace();return;}
+    if(!jump || !restored || diffState.status!=='done' || !viewport.width || !viewport.height) return;
+    const issue=issues.find(i=>i.id===jump.issueId);
+    if(issue) {
+      setFilters({});setIssuesCollapsed(false);setPart(null);setSelectedIssueId(issue.id);
+      focusIssue(issue);
+      requestAnimationFrame(()=>rootRef.current?.querySelector('.pver-issue[data-selected="true"]')?.scrollIntoView({block:'nearest'}));
+    }
+    onJump();
+  },[jump,restored,view,layout,diffState.status,viewport.width,viewport.height]);
 
   async function handleExportMarkdown() {
     if (selectExportIssues(issues, includePending).length === 0) {
@@ -1030,7 +988,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     if (mode === 'swipe') {
       return cx < swipeX * viewport.width ? 'design' : 'actual';
     }
-    return toolTarget;
+    return mode==='annotate' ? 'actual' : toolTarget;
   }
 
   function getSideScreenInfo(side) {
@@ -1159,6 +1117,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
       const x = event.clientX-rect.left, y = event.clientY-rect.top;
       const hit = hitBoxes.current.filter(b => x>=b.x && x<=b.x+b.width && y>=b.y && y<=b.y+b.height && x>=b.min && x<=b.max)
         .sort((a,b)=>a.width*a.height-b.width*b.height)[0];
+      setPart(hit?.part ?? null);
       setSelectedIssueId(hit?.id ?? null);
       if (hit) {
         setIssuesCollapsed(false);
@@ -1200,7 +1159,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
       status: 'pending',
     };
     setIssues((prev) => [...prev, issue]);
-    setSelectedIssueId(issue.id);
+    setFilters({}); setPart(null); setSelectedIssueId(issue.id);
   }
 
   function handlePointerCancel() {
@@ -1264,8 +1223,8 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
 
     const drawIssueBoxes = (side, screenRect, options = {}) => {
       const color = side === 'design' ? designColor : actualColor;
-      for (const issue of issues) {
-        if (issue.status === 'ignored') continue;
+      for (const issue of filtered) {
+        if (issue.status === 'ignored' || (options.missingOnly && issue.actualRegion)) continue;
         const region = side === 'design' ? issue.designRegion : issue.actualRegion;
         if (!region) continue;
         const box = normalizedRegionToScreen(region, screenRect);
@@ -1278,7 +1237,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
         ctx.save();
         ctx.strokeStyle = color;
         ctx.lineWidth = selected ? 3 : 1.5;
-        ctx.globalAlpha = selected ? 1 : 0.86;
+        ctx.globalAlpha = selected ? 1 : selectedIssue ? 0.25 : 0.86;
         if ((options.dashed || issue.status === 'pending') && !selected) ctx.setLineDash([5, 3]);
         ctx.strokeRect(box.x, box.y, box.width, box.height);
         if (selected) {
@@ -1288,6 +1247,17 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
           ctx.globalAlpha = 1;
           ctx.setLineDash([]);
         }
+        if(selected) issue.details?.forEach((item,index)=>{
+          const child=item[`${side}Region`];
+          if(!index || !child) return;
+          const rect=normalizedRegionToScreen(child,screenRect);
+          hitBoxes.current.push({...hit,...rect,part:index});
+          ctx.save();
+          ctx.lineWidth=part===index?3:1.5;
+          ctx.globalAlpha=part==null || part===index ? 1 : 0.4;
+          ctx.strokeRect(rect.x,rect.y,rect.width,rect.height);
+          ctx.restore();
+        });
         ctx.font = `700 ${selected ? 12 : 10}px ${font}`;
         const badgeW = ctx.measureText(number).width + 8;
         const badgeH = selected ? 18 : 15;
@@ -1438,6 +1408,10 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
       const flash = flashOn && (mode === 'overlay' || mode === 'swipe');
       if (flash) {
         drawImage(flashSide === 'design' ? designImage : actualImage, geo[flashSide]);
+      } else if (mode === 'annotate') {
+        drawImage(actualImage, geo.actual);
+        drawIssueBoxes('actual', geo.actual);
+        drawIssueBoxes('design', geo.design, { missingOnly:true, dashed:true });
       } else if (mode === 'overlay') {
         drawImage(actualImage, geo.actual);
         ctx.save();
@@ -1523,26 +1497,27 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     view, viewport, designImage, actualImage, layout, designLogical, actualLogical,
-    mode, zoom, panX, panY, opacity, swipeX, issues, selectedIssueId, heat, measure,
-    rulerStart, rulerHover, pick, dragRect, flashOn, flashSide, themeTick,
+    mode, zoom, panX, panY, opacity, swipeX, issues, filtered, part, selectedIssueId, heat, measure,
+    rulerStart, rulerHover, pick, dragRect, flashOn, flashSide, themeTick, theme,
   ]);
 
   // ---------- Render ----------
 
   const designPreviewUrl = designImage?.url;
   const actualPreviewUrl = actualImage?.url;
+  const detected=issues.filter(i=>i.source==='diff').length;
   const diffMessage = diffState.status === 'computing'
     ? t('heat.computing')
     : diffState.status === 'error'
       ? t('issues.detectFailed', { message: diffState.message })
       : diffState.status === 'done'
-        ? (diffState.count > 0
-          ? t('issues.analyzed', { count: diffState.count, changed: diffState.changed })
-          : t('issues.none'))
+        ? (detected > 0
+          ? t('issues.analyzed', { count: detected, changed: diffState.changed })
+          : dismissed.length?tr('没有剩余候选，已删除的组不会在复检中恢复。','No remaining candidates. Deleted groups stay hidden.'):t('issues.none'))
         : null;
   const toolHint = t(`tool.hint${tool === 'pan' ? 'Pan' : tool === 'ruler' ? 'Ruler' : tool === 'pick' ? 'Pick' : 'Mark'}`);
-  const modeLabelKey = mode === 'side' ? 'mode.side' : mode === 'overlay' ? 'mode.overlay' : mode === 'swipe' ? 'mode.swipe' : 'mode.heat';
-  const showTargetToggle = tool !== 'pan' && mode !== 'side' && mode !== 'swipe';
+  const modeLabelKey = `mode.${mode}`;
+  const showTargetToggle = tool !== 'pan' && mode !== 'annotate' && mode !== 'side' && mode !== 'swipe';
 
   function renderCard(slot) {
     const asset = slot === 'design' ? designImage : actualImage;
@@ -1774,9 +1749,30 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     );
   }
 
+  function unfocus() {
+    setSelectedIssueId(null); setPart(null); fitView();
+  }
+
   function renderIssueDetail(issue) {
     return (
       <div className="pver-issue-detail" data-testid="pver-issue-detail">
+        <div className="pver-detail-row">
+          <button className="pver-btn pver-btn-sm" data-action="unfocus" onClick={unfocus}>{tr('取消定位','Reset focus')}</button>
+          <button className="pver-btn pver-btn-sm" data-action="copy" onClick={async()=>{
+            try {await navigator.clipboard.writeText([issue.title,issue.description,issue.suggestion,
+              ...['design','actual'].map(side=>t(`upload.${side}`)+' '+coordinates(issue[`${side}Region`],layout[`${side}Rect`],currentLang()))].join('\n'));
+              showToast(tr('已复制','Copied'));} catch {showToast(tr('剪贴板不可用','Clipboard unavailable'));}
+          }}>{tr('复制','Copy')}</button>
+          <button className="pver-btn pver-btn-sm pver-btn-danger" data-action="delete-issue" onClick={()=>{
+            if(!window.confirm(tr('删除这一组问题？','Delete this group?'))) return;
+            if(issue.source==='diff') setDismissed(old=>[...old,issue.id]);
+            setIssues(old=>old.filter(i=>i.id!==issue.id)); unfocus();
+          }}>{tr('删除','Delete')}</button>
+        </div>
+        {issue.source==='ai' && <small>AI · {issue.model} · {tr('语义候选，需复核','Semantic candidate, verify manually')}</small>}
+        {issue.details?.length>1 && issue.details.map((detail,index)=><button className="pver-child" key={index} data-part={index} aria-pressed={index===part}
+          onClick={()=>{setPart(index);focusIssue(detail);}}>{detail.role}　{detail.description}</button>)}
+        {['design','actual'].map(side=><small key={side}>{t(`upload.${side}`)}　{coordinates((issue.details?.[part]||issue)[`${side}Region`],layout[`${side}Rect`],currentLang())}</small>)}
         <label className="pver-field">
           {t('issue.title')}
           <input
@@ -1839,7 +1835,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
             onChange={(event) => updateIssue(issue.id, { suggestion: event.target.value })}
           />
         </label>
-        <div className="pver-evidence">{t('issue.evidence')}</div>
+        <div className="pver-evidence">{issue.source==='ai'?tr('C · AI 语义候选','C · AI suggestion'):t('issue.evidence')}</div>
         {!issue.designRegion && issue.actualRegion && <div className="pver-region-note">{t('issues.regionActualOnly')}</div>}
         {issue.designRegion && !issue.actualRegion && <div className="pver-region-note">{t('issues.regionDesignOnly')}</div>}
         <div className="pver-detail-row">
@@ -1883,8 +1879,11 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     return (
       <div className="pver-workspace">
         <div className="pver-toolbar">
+          <VisionPanel vision={vision} design={designImage} actual={actualImage} issues={issues} setIssues={setIssues}
+            ready={diffState.status==='done'} lang={currentLang()} notify={showToast}/>
+
           <div className="pver-group" role="group" aria-label={t('upload.title')}>
-            {['side', 'overlay', 'swipe', 'heat'].map((item) => (
+            {['side', 'overlay', 'swipe', 'heat', 'annotate'].map((item) => (
               <button
                 key={item}
                 type="button"
@@ -2032,7 +2031,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
             data-collapsed={issuesCollapsed || undefined}
           >
             <div className="pver-issues-head">
-              <span>{t('issues.title')}{issues.length > 0 ? ` (${issues.length})` : ''}</span>
+              <span>{filtered.length} {tr('组','groups')} · {filtered.reduce((sum,i)=>sum+(i.count||1),0)} {tr('项','changes')}</span>
               <div className="pver-issues-actions">
                 <button
                   type="button"
@@ -2057,15 +2056,29 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
             {!issuesCollapsed && (
               <>
                 <div className="pver-issues-counts">
+                  <div className="pver-levels">
+                    {Object.entries({all:tr('全部','All'),high:tr('严重','High'),medium:tr('中等','Medium'),low:tr('轻微','Low')}).map(([key,label])=>
+                      <button key={key} data-level={key} aria-pressed={(filters.level||'all')===key} onClick={()=>{setFilters({...filters,severity:'',level:key==='all'?'':key});unfocus();}}>
+                        {label} <b>{key==='all'?issues.length:issues.filter(i=>level(i)===key).length}</b>
+                      </button>)}
+                  </div>
                   {t('issues.counts', { pending: counts.pending, confirmed: counts.confirmed, ignored: counts.ignored })}
+                </div>
+                <div className="pver-filters">
+                  {Object.entries({severity:[tr('优先级','Priority'),...SEVERITIES],category:[tr('类型','Type'),...CATEGORIES],status:[tr('状态','Status'),'pending','confirmed','ignored']}).map(([key,[label,...values]])=>
+                    <select key={key} aria-label={label} data-filter={key} value={filters[key]||''} onChange={e=>{setFilters({...filters,level:key==='severity'?'':filters.level,[key]:e.target.value});unfocus();}}>
+                      <option value="">{label}</option>
+                      {values.map(value=><option key={value} value={value}>{key==='category'?t(`category.${value}`):key==='severity'?`${value} (${issues.filter(i=>i.severity===value).length})`:
+                        ({pending:tr('待确认','Pending'),confirmed:tr('已确认','Confirmed'),ignored:tr('忽略','Ignored')})[value]}</option>)}
+                    </select>)}
                 </div>
                 {diffMessage && (
                   <div className="pver-issue-msg" data-testid="pver-diff-msg" role="status">{diffMessage}</div>
                 )}
                 <div className="pver-issue-list" data-testid="pver-issue-list">
-                  {issues.length === 0 ? (
-                    <div className="pver-issue-empty">{t('issues.empty')}</div>
-                  ) : issues.map((issue, index) => (
+                  {filtered.length === 0 ? (
+                    <div className="pver-issue-empty">{issues.length?tr('没有符合筛选条件的问题','No matching issues'):t('issues.empty')}</div>
+                  ) : filtered.map(issue => (
                     <button
                       key={issue.id}
                       type="button"
@@ -2075,13 +2088,14 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
                       data-status={issue.status}
                       title={issue.title}
                       onClick={() => {
-                        setSelectedIssueId(issue.id);
+                        setPart(null); setSelectedIssueId(issue.id);
                         focusIssue(issue);
                       }}
                     >
-                      <span className="pver-issue-num" data-status={issue.status}>{formatIssueNumber(index)}</span>
+                      <span className="pver-issue-num" data-status={issue.status}>{formatIssueNumber(issues.indexOf(issue))}</span>
                       <span className="pver-issue-copy">
                         <span className="pver-issue-title">{issue.title}</span>
+                        {issue.details?.length>1 && issue.tags?.length>0 && <small>{issue.tags.map(tag=>t(`category.${tag}`)).join(' · ')}</small>}
                         <span className="pver-note">{issue.description}</span>
                         {issue.suggestion && <span className="pver-fix">{issue.suggestion}</span>}
                       </span>
@@ -2120,6 +2134,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
 
   return (
     <div
+      inert={!restored}
       ref={rootRef}
       className="pver-root"
       tabIndex={0}
@@ -2128,7 +2143,13 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
       data-mode={mode}
       onMouseDown={handleRootMouseDown}
       onPointerDownCapture={markUserAction}
-      onKeyDownCapture={markUserAction}
+      onKeyDownCapture={event=>{
+        markUserAction();
+        if(view!=='workspace' || isEditableTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+        if(event.key==='Escape') unfocus();
+        if(event.key==='0') fitView();
+        if(event.key.toLowerCase()==='r') runDiff();
+      }}
       onInputCapture={markUserAction}
     >
       <header className="pver-header">

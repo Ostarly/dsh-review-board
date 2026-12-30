@@ -45,6 +45,14 @@ function extract(data, w, h, clip) {
       if (sides>1.35*(width+height)) { elements.push({...part,kind:'border'}); continue; }
     }
     if (fill>=0.64 && (width>=24 || height>=36 || (width>=14 && height>=14))) {
+      // Count an antialiased outer column only when its center belongs to the
+      // fill and the following column is a contrasting background.
+      if(height>=12 && width>=height) {
+        const mid=(y+Math.floor(height/2))*w;
+        const edge=(x,step)=>contrast(rgb(data,mid+x),color)<=24 && contrast(rgb(data,mid+x+step),color)>48;
+        if(end+2<right && edge(end+1,1)) part.width++;
+        if(left>=2 && edge(left-1,-1)) {part.x--;part.width++;}
+      }
       elements.push({...part,kind:'fill'});
     } else if (height<=40 && width<=38 && ++density[tile(left,y)]<=140) glyphs.push(part);
   }
@@ -120,6 +128,88 @@ function score(a,b) {
   return (dx+dy)/40 + dw + dh + contrast(a.color,b.color)/360;
 }
 
+// A single-pixel rounded stroke can split into many flat-color runs at its corners.
+// Follow connected changed pixels, but require a visible stroke on both images.
+function matchThinOutlines(design,actual,w,clip,residual,seen,queue,emit) {
+  const {top,bottom,right}=clip;
+  const changed=i=>residual[4*i+3]!==0;
+  for(let y=top;y<bottom;y++) for(let x=0;x<right;x++) {
+    const start=y*w+x;
+    if(seen[start] || !changed(start)) continue;
+    let end=x+1;
+    while(end<right && changed(y*w+end)) end++;
+    const length=end-x;
+    x=end-1;
+    if(length<24 || y+2>=bottom) continue;
+    const center=start+Math.floor(length/2);
+    if(changed(center+2*w)) continue;
+    let left=right, last=0, first=bottom, base=top, n=1;
+    queue[0]=start; seen[start]=1;
+    for(let k=0;k<n;k++) {
+      const i=queue[k], col=i%w, row=Math.floor(i/w);
+      left=Math.min(left,col); last=Math.max(last,col);
+      first=Math.min(first,row); base=Math.max(base,row);
+      for(let yy=Math.max(top,row-1);yy<=Math.min(bottom-1,row+1);yy++) {
+        for(let xx=Math.max(0,col-1);xx<=Math.min(right-1,col+1);xx++) {
+          const j=yy*w+xx;
+          if(!seen[j] && changed(j)) { seen[j]=1; queue[n++]=j; }
+        }
+      }
+    }
+    const width=last-left+1, height=base-first+1;
+    if(height<12 || width<height || n>4*(width+height)) continue;
+    const mid=Math.floor((left+last)/2), a=first*w+mid, b=base*w+mid;
+    if(!changed(a) || !changed(b)) continue;
+    const stroke=data=>contrast(rgb(data,a),rgb(data,b))<=8 &&
+      contrast(rgb(data,a),rgb(data,a+2*w))>8 && contrast(rgb(data,b),rgb(data,b-2*w))>8;
+    const flat=data=>contrast(rgb(data,a),rgb(data,b))<=8 &&
+      contrast(rgb(data,a),rgb(data,a+2*w))<=8 && contrast(rgb(data,b),rgb(data,b-2*w))<=8;
+    const before=stroke(design), after=stroke(actual);
+    if(!(before || after) || (!before && !flat(design)) || (!after && !flat(actual))) continue;
+    // Reject open shapes, filled strips and changes crossing the interior.
+    const sides=new Uint8Array(height);
+    let valid=true;
+    for(let k=0;k<n;k++) {
+      const i=queue[k], col=i%w, row=Math.floor(i/w)-first;
+      sides[row]|=col<mid?1:2;
+      if(row>=2 && row<height-2 && Math.abs(col-mid)<width/4) { valid=false; break; }
+    }
+    if(!valid || !sides.every(mask=>mask===3)) continue;
+    for(let k=0;k<n;k++) residual[4*queue[k]+3]=0;
+    emit({x:left,y:first,width,height},[before?rgb(design,a):null,after?rgb(actual,a):null],n);
+  }
+  seen.fill(0);
+}
+
+// A rounded stroke can be split into disconnected color runs by antialiasing.
+// Trace the closed ink around a matched interior separately on each original.
+function traceStroke(data,fill,w,clip,visit,queue) {
+  if(fill.width<40 || fill.height<10 || fill.height>fill.width || fill.y<clip.top+2 ||
+     fill.y+fill.height+1>=clip.bottom || fill.x<2 || fill.x+fill.width+1>=clip.right) return;
+  const mid=fill.x+Math.floor(fill.width/2), start=(fill.y-1)*w+mid;
+  const bg=rgb(data,start+3*w), color=rgb(data,start), base=start+w*(fill.height+1);
+  if(contrast(color,bg)<12 || contrast(color,rgb(data,base))>8 ||
+     contrast(rgb(data,start-w),bg)>8 || contrast(rgb(data,base+w),bg)>8) return;
+  let n=1,x0=mid,x1=mid;
+  const sides=new Uint8Array(fill.height+2);
+  queue[0]=start;visit[start]=1;
+  for(let k=0;k<n;k++) {
+    if(n>5*(fill.width+fill.height)) break;
+    const p=queue[k],x=p%w,y=Math.floor(p/w);
+    x0=Math.min(x,x0);x1=Math.max(x,x1);
+    sides[y-fill.y+1]|=x<mid?1:2;
+    for(let j=Math.max(fill.y-1,y-1);j<=Math.min(fill.y+fill.height,y+1);j++) {
+      for(let i=Math.max(fill.x-2,x-1);i<=Math.min(fill.x+fill.width+1,x+1);i++) {
+        const q=j*w+i;
+        if(!visit[q] && contrast(rgb(data,q),bg)>5) {visit[q]=1;queue[n++]=q;}
+      }
+    }
+  }
+  for(let k=0;k<n;k++) visit[queue[k]]=0;
+  if(x0>fill.x || x1<fill.x+fill.width-1 || n>5*(fill.width+fill.height) || !sides.every(v=>v===3)) return;
+  return {box:{x:x0,y:fill.y-1,width:x1-x0+1,height:fill.height+2},color,ink:queue.slice(0,n)};
+}
+
 export function matchElements(design, actual, w, h, clip, heat, threshold) {
   const a=extract(design,w,h,clip), b=extract(actual,w,h,clip);
   // On noisy photographic pages avoid quadratic matching; leave the heatmap available.
@@ -141,6 +231,30 @@ export function matchElements(design, actual, w, h, clip, heat, threshold) {
   const seen=new Uint8Array(w*h), indices=new Int32Array(w*h);
   let count=0;
   const norm=r=>r && ({x:r.x/w,y:r.y/h,width:r.width/w,height:r.height/h});
+  matchThinOutlines(design,actual,w,clip,residual,seen,indices,(box,colors,pixels)=>{
+    const bounds=norm(box);
+    regions.push({...bounds,kind:'border',design:colors[0]===null?null:bounds,actual:colors[1]===null?null:bounds,colors,changed:[colors[0]===null?'added':colors[1]===null?'missing':'color'],pixels});
+  });
+  const traced=new Set();
+  for(const [left,right] of groups) {
+    if(left?.kind!=='fill' || !right || (left.x===right.x && left.y===right.y) || contrast(left.color,right.color)>16) continue;
+    const d=traceStroke(design,left,w,clip,seen,indices);
+    if(!d) continue;
+    const r=traceStroke(actual,right,w,clip,seen,indices);
+    if(!r) continue;
+    const changed=[];
+    if(d.box.x!==r.box.x || d.box.y!==r.box.y) changed.push('position');
+    if(d.box.width!==r.box.width || d.box.height!==r.box.height) changed.push('size');
+    if(contrast(d.color,r.color)>threshold) changed.push('color');
+    if(!changed.length) continue;
+    let pixels=0;
+    for(const stroke of [d,r]) for(const i of stroke.ink) {
+      if(residual[4*i+3]) {pixels++;residual[4*i+3]=0;}
+    }
+    traced.add(left);
+    if(pixels>=12) regions.push({...norm(r.box),kind:'border',design:norm(d.box),actual:norm(r.box),
+      colors:[d.color,r.color],changed,pixels});
+  }
   function measure(el, side) {
     if(!el) return;
     const labels=new Set(el.labels);
@@ -153,6 +267,7 @@ export function matchElements(design, actual, w, h, clip, heat, threshold) {
     }
   }
   for(const [left,right] of groups) {
+    if(traced.has(left)) continue;
     const el=right||left;
     const changed=[];
     if(!left || !right) changed.push(left?'missing':'added');
@@ -174,9 +289,37 @@ export function matchElements(design, actual, w, h, clip, heat, threshold) {
         for(let x=box.x;x<box.x+box.width;x++) residual[4*(y*w+x)+3]=0;
       }
     }
+    // Only release fringe pixels whose counterpart is present at the measured offset.
+    if(el.kind==='line' && left && right && changed.includes('position')) {
+      for(let y=-1;y<=Math.min(left.height,right.height);y++) for(const x of [-1,Math.min(left.width,right.width)]) {
+        if(left.x+x<0 || right.x+x<0 || left.x+x>=w || right.x+x>=w) continue;
+        const i=(left.y+y)*w+left.x+x, j=(right.y+y)*w+right.x+x;
+        if(i<0 || j<0 || i>=w*h || j>=w*h) continue;
+        if(contrast(rgb(design,i),rgb(actual,j))<=5 && contrast(rgb(design,i),left.color)<100) {
+          residual[4*i+3]=0; residual[4*j+3]=0;
+        }
+      }
+    }
     const region={...norm(el),kind:el.kind,design:norm(left),actual:norm(right),
       colors:[left?.color,right?.color],changed,pixels:count};
     regions.push(region);
+  }
+  // A background change also recolors partially covered, unchanged glyph pixels.
+  for(const [left,right] of groups) {
+    if(left?.kind!=='line' || !right || score(left,right)!==0) continue;
+    const fill=regions.find(r=>r.kind==='fill' && r.changed.length===1 && r.changed[0]==='color' &&
+      r.x*w<=left.x && (r.x+r.width)*w>=left.x+left.width && r.y*h<=left.y && (r.y+r.height)*h>=left.y+left.height);
+    if(!fill) continue;
+    for(let y=left.y-1;y<=left.y+left.height;y++) for(let x=left.x-1;x<=left.x+left.width;x++) {
+      if(x<0 || x>=w || y<0 || y>=h) continue;
+      const i=y*w+x;
+      if(!residual[4*i+3]) continue;
+      const diff=[0,8,16].map(k=>((fill.colors[1]>>k)&255)-((fill.colors[0]>>k)&255));
+      const shift=[2,1,0].map(k=>actual[4*i+k]-design[4*i+k]);
+      const channel=diff.reduce((m,d,k)=>Math.abs(d)>Math.abs(diff[m])?k:m,0);
+      const alpha=shift[channel]/diff[channel];
+      if(alpha>=0 && alpha<=1.02 && diff.every((d,k)=>Math.abs(shift[k]-d*alpha)<4)) residual[4*i+3]=0;
+    }
   }
   return {regions,residual};
 }

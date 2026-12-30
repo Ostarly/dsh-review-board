@@ -102,11 +102,12 @@ export async function renderReportPng({
     const heading = `${number} · ${issue.severity || 'P2'} · ${issue.title || '—'}`;
     const headingLines = wrapLines(mctx, heading, descWidth);
     mctx.font = `13px ${FONT}`;
-    const detailParts = [];
+    const detailParts = [issue.source==='ai'?`AI · ${issue.model}`:issue.source==='manual'?L.evidenceManual:L.evidenceVisual];
     if (issue.description) detailParts.push(issue.description);
+    if (issue.bounds) detailParts.push(`${issue.bounds.design} → ${issue.bounds.actual}`);
     if (issue.suggestion) detailParts.push(`${L.suggestion}: ${issue.suggestion}`);
     if (issue.status === 'pending') detailParts.push(`(${L.statusPending})`);
-    const detailLines = detailParts.length > 0 ? wrapLines(mctx, detailParts.join('  '), descWidth) : [];
+    const detailLines = detailParts.length > 0 ? wrapLines(mctx, detailParts.join('  ').replaceAll('\n',' · '), descWidth) : [];
     return { number, headingLines, detailLines };
   });
   mctx.font = `12px ${FONT}`;
