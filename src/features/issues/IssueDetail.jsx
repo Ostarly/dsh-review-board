@@ -1,5 +1,6 @@
 import { coordinates } from '../../core/review/index.js';
 import { SEVERITIES, CATEGORIES } from './options.js';
+import { copyIssue } from './copyIssue.js';
 import { LocateIcon } from '../../shared/icons.jsx';
 
 export function IssueDetail({ selection, tr, issue, t, assets, currentLang, shell, removeIssue, camera }) {
@@ -16,26 +17,7 @@ export function IssueDetail({ selection, tr, issue, t, assets, currentLang, shel
         <button
           className="pver-btn pver-btn-sm"
           data-action="copy"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(
-                [
-                  issue.title,
-                  issue.description,
-                  issue.suggestion,
-                  ...['design', 'actual'].map(
-                    (side) =>
-                      t(`upload.${side}`) +
-                      ' ' +
-                      coordinates(issue[`${side}Region`], layout[`${side}Rect`], currentLang()),
-                  ),
-                ].join('\n'),
-              );
-              showToast(tr('board.copied'));
-            } catch {
-              showToast(tr('board.clipboardUnavailable'));
-            }
-          }}
+          onClick={() => copyIssue(issue, layout, currentLang(), t, tr, showToast)}
         >
           {tr('board.copy')}
         </button>

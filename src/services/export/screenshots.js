@@ -1,4 +1,4 @@
-import { placeBadge } from '../../core/geometry/index.js';
+import { actualMarker, placeBadge } from '../../core/geometry/index.js';
 const ACCENT = '#e5484d';
 function roundRect(ctx, x, y, w, h, r) {
   const radius = Math.min(r, w / 2, h / 2);
@@ -27,7 +27,7 @@ export function drawScreenshots({
   pad,
   colGap,
 }) {
-  const drawColumn = (asset, imageRect, columnX, regionKey) => {
+  const drawColumn = (asset, imageRect, columnX, mark) => {
     const imgW = imageRect.width * scale;
     const imgH = imageRect.height * scale;
     const offsetX = columnX + (colW - imgW) / 2;
@@ -43,9 +43,10 @@ export function drawScreenshots({
     ctx.strokeRect(offsetX + 0.5, offsetY + 0.5, imgW - 1, imgH - 1);
     ctx.restore();
 
+    if (!mark) return;
     const badges = [];
     exported.forEach((issue) => {
-      const region = issue[regionKey];
+      const region = actualMarker(issue, layout);
       if (!region) return;
       const bx = offsetX + region.x * imgW;
       const by = offsetY + region.y * imgH;
@@ -54,6 +55,7 @@ export function drawScreenshots({
       ctx.save();
       ctx.strokeStyle = ACCENT;
       ctx.lineWidth = 2;
+      if (!issue.actualRegion) ctx.setLineDash([5, 3]);
       ctx.strokeRect(bx, by, bw, bh);
       const number = issueNumbers.get(issue);
       ctx.font = `700 12px ${FONT}`;
@@ -81,6 +83,6 @@ export function drawScreenshots({
     });
   };
 
-  drawColumn(design, layout.designRect, pad, 'designRegion');
-  drawColumn(actual, layout.actualRect, pad + colW + colGap, 'actualRegion');
+  drawColumn(design, layout.designRect, pad, false);
+  drawColumn(actual, layout.actualRect, pad + colW + colGap, true);
 }

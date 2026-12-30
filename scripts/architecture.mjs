@@ -31,7 +31,8 @@ function dependency(file, spec) {
   if (!spec?.startsWith('.')) {
     const react = spec === 'react' && ['client', 'features', 'shared'].includes(from);
     const worker = spec === 'virtual:diff-worker' && file === 'src/services/analysis/runner.js';
-    assert(react || worker, `${file} cannot load ${spec}`);
+    const zip = spec === 'fflate' && file === 'src/services/export/archive.js';
+    assert(react || worker || zip, `${file} cannot load ${spec}`);
     return;
   }
   const target = path.posix.join(path.posix.dirname(file), spec);

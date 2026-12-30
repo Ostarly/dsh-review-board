@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 
 export function useTools({ patchTask }) {
+  const [tiled, setTiled] = useState(false);
   const [tool, setTool] = useState('pan');
   const [measure, setMeasure] = useState(null);
   const [rulerStart, setRulerStart] = useState(null);
@@ -23,7 +24,9 @@ export function useTools({ patchTask }) {
   }, [flashOn]);
 
   function changeMode(next) {
-    patchTask({ mode: next });
+    setTiled(next === 'tile');
+    if (next !== 'tile') patchTask({ mode: next });
+    else setTool('pan');
     if (next !== 'overlay' && next !== 'swipe') setFlashOn(false);
     setRulerStart(null);
     setRulerHover(null);
@@ -36,12 +39,15 @@ export function useTools({ patchTask }) {
   }
 
   function resetMeasurements() {
+    setTiled(false);
     setMeasure(null);
     setRulerStart(null);
     setRulerHover(null);
     setPick(null);
   }
   return {
+    tiled,
+    setTiled,
     tool,
     setTool,
     measure,

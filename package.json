@@ -1,6 +1,6 @@
 {
   "name": "@local/presence-ui-review",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "DSH UI visual review workbench: compare design and implementation screenshots with calibration, overlay/swipe/diff, measurement, issue confirmation and report export.",
@@ -25,7 +25,7 @@
     "docs"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.4 || ^0.4.0-rc.1"
+    "dsh": "^0.3.0-rc.4 || >=0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {
@@ -43,6 +43,7 @@
     "build": "node scripts/build.mjs",
     "test": "node --test tests/unit/*.test.mjs",
     "test:e2e": "node tests/e2e.mjs",
+    "test:dsh": "node tests/dsh.mjs",
     "lint": "eslint index.js eslint.config.js src scripts tests",
     "format": "prettier index.js eslint.config.js src tests scripts package.json --write",
     "format:check": "prettier index.js eslint.config.js src tests scripts package.json --check",
@@ -58,6 +59,7 @@
     "eslint-visitor-keys": "5.0.1",
     "espree": "11.2.0",
     "fake-indexeddb": "6.2.9",
+    "fflate": "0.8.2",
     "globals": "17.15.1",
     "playwright": "1.64.1",
     "prettier": "^3.10.3",

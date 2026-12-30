@@ -156,3 +156,4 @@ export function isEditableTarget(target) {
   if (target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return true;
   return Boolean(target.closest('.dsw-composer, .ds-composer, [data-composer-editor]'));
 }
+export { measureRegion } from './region.js';

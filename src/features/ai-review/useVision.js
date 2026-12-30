@@ -3,86 +3,115 @@ import { preview } from '../../services/image/index.js';
 import { semanticIssues } from '../../core/review/index.js';
 import { measurements, parseFindings } from '../../core/vision/index.js';
 
-async function inspectPair(vision, { provider, model }, design, actual, local, lang, signal) {
+const paint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+async function inspectPair({ vision, route, design, actual, local, lang, signal, step, model }) {
+  step('review.prepare');
+  await paint();
+  signal.throwIfAborted();
+  const images = [preview(design), preview(actual)];
   const review = {
     confirmed: true,
-    provider,
-    model,
-    images: [preview(design), preview(actual)],
+    provider: route.provider,
+    model: route.model,
+    images,
     local: measurements(local),
   };
+  step('review.waiting');
   const rows = await vision('inspect', { review }, signal);
   signal.throwIfAborted();
-  return semanticIssues(parseFindings(JSON.stringify(rows), local.length), local, lang, `${provider} / ${model}`);
+  step('review.checking');
+  await paint();
+  signal.throwIfAborted();
+  return semanticIssues(parseFindings(JSON.stringify(rows), local.length), local, lang, model);
 }
-export function useVision({ issues, tr, ready, notify, vision, design, actual, lang, setIssues }) {
+
+function mergeSuggestions(issues, results) {
+  const kept = issues.filter(
+    (i) => i.source !== 'ai' || i.status !== 'pending' || i.originalDescription !== undefined,
+  );
+  return [...kept, ...results.filter((r) => !kept.some((i) => i.id === r.id))];
+}
+
+function locatedMeasurement(i) {
+  return i.source === 'diff' && i.status !== 'ignored' && (i.designRegion || i.actualRegion);
+}
+
+export function useVision({ issues, tr, ready, vision, design, actual, lang, setIssues }) {
   const [routes, setRoutes] = useState(null);
   const [choice, setChoice] = useState('');
-  const [progress, setProgress] = useState('');
+  const [state, setState] = useState(null);
   const active = useRef(null);
-  const local = issues.filter((i) => i.source === 'diff' && i.status !== 'ignored').slice(0, 80);
-  const fallback = tr('board.aiUnavailableLocalResults');
-  function cancel() {
-    active.current?.abort();
-    active.current = null;
+  const local = issues.filter(locatedMeasurement).slice(0, 80);
+  function close() {
     setChoice('');
-    setProgress('');
     setRoutes(null);
   }
-  useEffect(
-    () => () => {
+  function cancel() {
+    const running = active.current;
+    running?.abort();
+    active.current = null;
+    close();
+    setState(running ? { message: tr('review.cancelled') } : null);
+  }
+  useEffect(() => {
+    close();
+    setState(null);
+    return () => {
       active.current?.abort();
       active.current = null;
-    },
-    [],
-  );
-  useEffect(() => {
-    if (!ready) cancel();
-  }, [ready]);
+    };
+  }, [ready, design, actual]);
+
   async function request(send) {
-    if (active.current || !ready) return;
+    if (active.current || !ready || (send && (!choice || !routes?.[choice]))) return;
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
-    const timer = setTimeout(
-      () => {
-        if (active.current === controller) {
-          cancel();
-          notify(tr('board.aiTimedOutLocal'));
-        }
-      },
-      send ? 60000 : 15000,
-    );
-    setProgress(send ? tr('board.reviewing') : tr('board.loadingModels'));
+    const route = send ? routes[choice] : null;
+    const model = route ? `${route.provider} / ${route.model}` : '';
+    const started = Date.now();
+    const limit = send ? 60 : 15;
+    let failure = 'review.failed';
+    const step = (key) => {
+      if (key === 'review.checking') failure = 'review.invalid';
+      setState({ message: tr(key), model, started, limit });
+    };
+    const timer = setTimeout(() => {
+      controller.abort();
+      active.current = null;
+      setState({ message: tr('board.aiTimedOutLocal'), retry: true, model });
+    }, limit * 1000);
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    close();
     try {
       if (!send) {
+        step('board.loadingModels');
         const models = await vision('models', {}, signal);
         signal.throwIfAborted();
-        if (!Array.isArray(models) || !models.length) throw new Error('No models');
+        if (!Array.isArray(models) || !models.length) {
+          failure = 'review.noModels';
+          throw new Error('No models');
+        }
         setRoutes(models);
+        setState(null);
         return;
       }
-      const results = await inspectPair(vision, routes[Number(choice)], design, actual, local, lang, signal);
+      const results = await inspectPair({ vision, route, design, actual, local, lang, signal, step, model });
       signal.throwIfAborted();
-      setIssues((old) => {
-        const kept = old.filter((i) => i.source !== 'ai' || i.status !== 'pending');
-        return [...kept, ...results.filter((r) => !kept.some((i) => i.id === r.id))];
+      setIssues((old) => mergeSuggestions(old, results));
+      setState({
+        model,
+        id: results[0]?.id,
+        message: results.length ? tr('board.suggestions', { count: results.length }) : tr('review.empty'),
       });
-      notify(tr('board.suggestions', { count: results.length }));
-      cancel();
     } catch {
       if (!signal.aborted) {
-        cancel();
-        notify(fallback);
+        setState({ message: tr(failure), retry: true, model });
       }
     } finally {
       clearTimeout(timer);
-      if (active.current === controller) {
-        active.current = null;
-        setProgress('');
-      }
+      if (active.current === controller) active.current = null;
     }
   }
-
-  return { routes, choice, setChoice, progress, local, request, cancel };
+  return { routes, choice, setChoice, state, local, request, cancel };
 }

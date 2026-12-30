@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import {
   computePanels,
   GAP,
@@ -8,7 +8,13 @@ import {
   measureTwoPoints,
   clamp,
 } from '../../core/geometry/index.js';
-import { sampleImageAtLogical } from '../../services/image/index.js';
+import { sampleImageAtLogical, measureRegion } from '../../services/image/index.js';
+
+function markerAt(boxes, x, y) {
+  return boxes
+    .filter((b) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height && x >= b.min && x <= b.max)
+    .sort((a, b) => Number(!!b.badge) - Number(!!a.badge) || a.width * a.height - b.width * b.height)[0];
+}
 
 function pointerGeometry(task, camera, assets) {
   const { mode, swipeX, toolTarget } = task;
@@ -30,10 +36,10 @@ function pointerGeometry(task, camera, assets) {
     if (!layout || !viewport.width || !viewport.height || !designLogical || !actualLogical) return null;
     if (mode === 'side') {
       const geo = getSidePaneGeometry(viewport.width, viewport.height, layout, zoom, panX, panY);
-      return { rect: geo[side].screen, logical: side === 'design' ? designLogical : actualLogical };
+      return { rect: geo[side].screen, logical: layout[`${side}Rect`] };
     }
     const geo = getSingleSideRects(viewport.width, viewport.height, layout, zoom, panX, panY);
-    return { rect: geo[side], logical: side === 'design' ? designLogical : actualLogical };
+    return { rect: geo[side], logical: layout[`${side}Rect`] };
   }
   return { resolveTargetSide, getSideScreenInfo };
 }
@@ -42,7 +48,7 @@ function beginDrag(event, { task, camera, assets, shell, tools, dragStateRef, ge
   const { mode, swipeX } = task;
   const { canvasRef, viewport, panX, panY } = camera;
   const { focusRoot } = shell;
-  const { designLogical, actualLogical, designImage, actualImage } = assets;
+  const { designImage, actualImage } = assets;
   const { setDragKind, tool, rulerStart, setRulerStart, setRulerHover, setMeasure, setPick, setDragRect } = tools;
   if (event.button !== 0 && event.button !== 1) return;
   const canvas = canvasRef.current;
@@ -88,7 +94,7 @@ function beginDrag(event, { task, camera, assets, shell, tools, dragStateRef, ge
       setRulerHover({ side, point: mapped.logical });
       setMeasure(null);
     } else {
-      const scale = side === 'design' ? designLogical.scale : actualLogical.scale;
+      const scale = (side === 'design' ? designImage : actualImage).width / info.logical.width;
       const m = measureTwoPoints(rulerStart.point, mapped.logical, scale);
       setMeasure({ side, start: rulerStart.point, end: mapped.logical, m });
       setRulerStart(null);
@@ -153,10 +159,10 @@ function moveDrag(event, { camera, tools, dragStateRef, geometry, patchTask }) {
     });
   }
 }
-function finishDrag(event, { camera, tools, selection, shell, dragStateRef, t, setIssues }) {
+function finishDrag(event, { camera, tools, selection, shell, dragStateRef, t, setIssues, assets, task }) {
   const { canvasRef, hitBoxes } = camera;
   const { setDragKind, setDragRect } = tools;
-  const { rootRef } = shell;
+
   const { setPart, setSelectedIssueId, setIssuesCollapsed, setFilters } = selection;
   const drag = dragStateRef.current;
   dragStateRef.current = null;
@@ -175,20 +181,15 @@ function finishDrag(event, { camera, tools, selection, shell, dragStateRef, t, s
     const rect = canvasRef.current.getBoundingClientRect();
     const x = event.clientX - rect.left,
       y = event.clientY - rect.top;
-    const hit = hitBoxes.current
-      .filter((b) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height && x >= b.min && x <= b.max)
-      .sort((a, b) => a.width * a.height - b.width * b.height)[0];
+    const hit = markerAt(hitBoxes.current, x, y);
     setPart(hit?.part ?? null);
     setSelectedIssueId(hit?.id ?? null);
     if (hit) {
       setIssuesCollapsed(false);
-      requestAnimationFrame(() =>
-        rootRef.current?.querySelector('.pver-issue[data-selected="true"]')?.scrollIntoView({ block: 'nearest' }),
-      );
     }
     return;
   }
-  if (drag.type !== 'mark') return;
+  if (drag.type !== 'mark' || tools.tool !== 'mark') return;
   const canvas = canvasRef.current;
   setDragRect(null);
   if (!canvas) return;
@@ -207,13 +208,19 @@ function finishDrag(event, { camera, tools, selection, shell, dragStateRef, t, s
   const v1 = clamp((y + height - sr.y) / Math.max(1, sr.height), 0, 1);
   const region = { x: u0, y: v0, width: u1 - u0, height: v1 - v0 };
   if (region.width <= 0.001 || region.height <= 0.001) return;
+  const measurement = measureRegion(assets, drag.side, region);
+  const description =
+    t('review.region', measurement.bounds) +
+    ' ' +
+    (measurement.sample ? t('review.sample', measurement.sample) : t('review.noOverlap'));
   const issue = {
     id: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     source: 'manual',
     category: 'manual',
     severity: 'P2',
     title: t('issues.defaultManualTitle'),
-    description: t('issues.manualDescription'),
+    description,
+    measurement,
     suggestion: '',
     designRegion: drag.side === 'design' ? region : null,
     actualRegion: drag.side === 'actual' ? region : null,
@@ -225,16 +232,27 @@ function finishDrag(event, { camera, tools, selection, shell, dragStateRef, t, s
   setFilters({});
   setPart(null);
   setSelectedIssueId(issue.id);
+  setIssuesCollapsed(false);
+  shell.showToast(t('review.markAdded', { number: task.issues.length + 1 }));
 }
 export function usePointer({ task, camera, assets, shell, tools, patchTask, selection, t, setIssues }) {
   const dragStateRef = useRef(null);
+  const [hover, setHover] = useState(null);
   const { rulerStart, setDragKind, setDragRect, setRulerHover } = tools;
   const geometry = pointerGeometry(task, camera, assets);
-  const handlePointerDown = (event) =>
+  function handlePointerDown(event) {
+    setHover(null);
     beginDrag(event, { task, camera, assets, shell, tools, dragStateRef, geometry });
-  const handlePointerMove = (event) => moveDrag(event, { camera, tools, dragStateRef, geometry, patchTask });
+  }
+  function handlePointerMove(event) {
+    if (!dragStateRef.current && tools.tool === 'pan') {
+      const hit = markerAt(camera.hitBoxes.current, event.nativeEvent.offsetX, event.nativeEvent.offsetY);
+      setHover(hit || null);
+    }
+    moveDrag(event, { camera, tools, dragStateRef, geometry, patchTask });
+  }
   const handlePointerUp = (event) =>
-    finishDrag(event, { camera, tools, selection, shell, dragStateRef, t, setIssues });
+    finishDrag(event, { camera, tools, selection, shell, dragStateRef, t, setIssues, assets, task });
   function handlePointerCancel() {
     dragStateRef.current = null;
     setDragKind(null);
@@ -242,8 +260,16 @@ export function usePointer({ task, camera, assets, shell, tools, patchTask, sele
   }
 
   function handlePointerLeave() {
+    setHover(null);
     if (!dragStateRef.current && rulerStart) setRulerHover(null);
   }
 
-  return { handlePointerDown, handlePointerMove, handlePointerUp, handlePointerCancel, handlePointerLeave };
+  return {
+    hover: tools.tool === 'pan' ? hover : null,
+    handlePointerDown,
+    handlePointerMove,
+    handlePointerUp,
+    handlePointerCancel,
+    handlePointerLeave,
+  };
 }

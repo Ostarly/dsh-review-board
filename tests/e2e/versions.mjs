@@ -1,3 +1,4 @@
+import { unzipSync, strFromU8 } from 'fflate';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -64,9 +65,17 @@ export async function versions({ page, waitForDiffDone, context, screenshot, cli
   assert.match(note, /2 项差异/);
   assert.match(note, /#AAB3CF → #FFBC56/);
   assert.equal(note.match(/向上10px/g).length, 1);
-  await page.selectOption('[data-filter=category]', 'size');
-  assert.equal(await page.locator('.pver-issue').count(), 0);
+  await page.locator('.pver-expand-row').click();
+  await page.locator('.pver-row>.pver-child').nth(1).click();
+  assert.equal(await page.locator('[data-part="1"]').getAttribute('aria-pressed'), 'true');
+  await page.locator('.pver-expand-row').click();
+  await action('unfocus').click();
+  await action('filters').click();
   await page.selectOption('[data-filter=category]', 'color');
+  await action('filters').click();
+  await page.locator('[data-type=size]').click();
+  assert.equal(await page.locator('.pver-issue').count(), 0);
+  await page.locator('[data-type=color]').click();
   await page.click('.pver-issue');
   await page.click('[data-part="1"]');
   assert.equal(await page.getAttribute('[data-part="1"]', 'aria-pressed'), 'true');
@@ -74,13 +83,35 @@ export async function versions({ page, waitForDiffDone, context, screenshot, cli
   await action('copy').click();
   await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('向上10px'));
   await action('unfocus').click();
-  await page.selectOption('[data-filter=category]', '');
+  await page.locator('[data-type=""]').click();
   await page.click('button[data-mode=annotate]');
   assert.equal(await page.getAttribute('.pver-root', 'data-mode'), 'annotate');
   await action('batch').click();
   await page.waitForSelector('.pver-notice:has-text("5/5")');
   await waitForDiffDone();
   assert.deepEqual(await page.locator('.pver-version b').allTextContents(), ['1', '2', '0', '2', '0']);
+  const before = await page.locator('.pver-issue').allTextContents();
+  await page.evaluate(() => {
+    const send = Worker.prototype.postMessage;
+    window.viewRuns = 0;
+    Worker.prototype.postMessage = function (...args) {
+      window.viewRuns++;
+      return send.apply(this, args);
+    };
+  });
+  for (const mode of ['annotate', 'tile', 'overlay', 'tile']) {
+    await page.locator(`button[data-mode=${mode}]`).click();
+    assert.equal(await page.locator('.pver-root').getAttribute('data-mode'), mode);
+    assert.deepEqual(await page.locator('.pver-issue').allTextContents(), before);
+  }
+  await page.waitForSelector('.pver-canvas-wrap .pver-tiles img');
+  assert.equal(await page.locator('.pver-canvas-wrap .pver-tiles img').count(), 6);
+  assert.equal(await page.evaluate(() => window.viewRuns), 0);
+  await page.locator('.pver-notice button').click();
+  await screenshot('inline-tiles.png');
+  await page.click('.pver-issue');
+  await page.waitForSelector('.pver-tiles', { state: 'detached' });
+  await action('unfocus').click();
   await action('tile').click();
   await page.waitForSelector('.pver-tiles img');
   assert.equal(await page.locator('.pver-tiles img').count(), 6);
@@ -106,6 +137,17 @@ export async function versions({ page, waitForDiffDone, context, screenshot, cli
   assert.match(batchReport, /已核对的整卡位移/);
   assert.match(batchReport, /实现稿 03/);
   assert.match(batchReport, /辅助文字/);
+  for (const format of ['json', 'md', 'png']) {
+    const files = unzipSync(fs.readFileSync(await clickDownload(`[data-action=pack-${format}]`, `${format}.zip`)));
+    assert.equal(Object.keys(files).length, 5);
+    for (const [name, bytes] of Object.entries(files)) {
+      assert.ok(name.endsWith('.' + format));
+      if (format === 'png') assert.equal(Buffer.from(bytes.slice(1, 4)).toString(), 'PNG');
+      if (format === 'md') assert.match(strFromU8(bytes), /页面 01/);
+      if (format === 'json') assert.ok(JSON.parse(strFromU8(bytes)).issues.every((i) => i.status !== 'ignored'));
+    }
+  }
+  await page.locator('.pver-notice button').click();
   await page.click('button[data-mode=side]');
   await action('fit').click();
   await page.click('.pver-issue');

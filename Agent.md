@@ -45,7 +45,7 @@ pnpm verify           # 提交前全量校验，构建不一致时失败
 
 ## DSH 接入约束（当前基线 0.4.0-rc.2）
 
-- 保留 0.3.0-rc.4 起的原兼容范围，支持 0.4.0-rc.1 起的 0.4 系列。交付前核对 `@deepseek-ai/dsh` 的 `latest` 与桌面内置 `dsh-app-boot`，用实际运行时验证插件清单及网关。升级基线时同步兼容测试与安装说明。
+- 保留 `^0.3.0-rc.4`，从 `0.4.0-rc.1` 起不设版本上限。交付前核对 `@deepseek-ai/dsh` 的 `latest`、较新预览版和桌面内置 `dsh-app-boot`。按[宿主版本验收](docs/TESTING.md#宿主版本验收)分别验证清单、右侧栏走查与网关。只将实测过的版本列为已验证，接口发生变化时补适配和回归用例。
 
 - 客户端只 `require` 共享基座模块（`react`、`react/jsx-runtime`）；禁止 require 任何 `@deepseek-ai/*` Client 包。
 - 插件入口注册 Tab 类型：`ctx.sidebarRightTabs.register({ id, kind, title, guide })`，正文注册到 `sidebar.right.pane.tab` 的 keyed slot。

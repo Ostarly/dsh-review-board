@@ -1,7 +1,7 @@
 import { UploadIcon } from '../../shared/icons.jsx';
 import { formatNumber } from '../../core/geometry/index.js';
 
-export function UploadCard({ assets, slot, upload, shell, t }) {
+export function UploadCard({ addVersions, assets, slot, upload, shell, t }) {
   const { designImage, actualImage, designLogical, actualLogical } = assets;
   const {
     designInputRef,
@@ -22,6 +22,12 @@ export function UploadCard({ assets, slot, upload, shell, t }) {
   const url = slot === 'design' ? designPreviewUrl : actualPreviewUrl;
   const inputRef = slot === 'design' ? designInputRef : actualInputRef;
   const titleKey = slot === 'design' ? 'upload.design' : 'upload.actual';
+  const multiple = !!(slot === 'actual' && designImage && addVersions);
+  function accept(files) {
+    if (!files?.length) return;
+    if (multiple && files.length > 1) addVersions([...files]);
+    else acceptFile(files[0], slot);
+  }
   return (
     <div
       key={slot}
@@ -31,9 +37,10 @@ export function UploadCard({ assets, slot, upload, shell, t }) {
       data-active={activeSlot === slot}
       data-drag={dragOverSlot === slot}
       onClick={(event) => {
-        if (event.target instanceof Element && event.target.closest('button')) return;
+        if (event.target instanceof Element && event.target.closest('button,input')) return;
         setActiveSlot(slot);
         focusRoot();
+        if (!asset && event.target.closest('.pver-card-body')) inputRef.current?.click();
       }}
       onDragOver={(event) => {
         event.preventDefault();
@@ -50,8 +57,7 @@ export function UploadCard({ assets, slot, upload, shell, t }) {
         event.stopPropagation();
         setDragOverSlot(null);
         setActiveSlot(slot);
-        const file = event.dataTransfer?.files?.[0];
-        if (file) acceptFile(file, slot);
+        accept(event.dataTransfer?.files);
       }}
     >
       <div className="pver-card-head">
@@ -67,7 +73,7 @@ export function UploadCard({ assets, slot, upload, shell, t }) {
           <>
             <UploadIcon size={24} className="pver-card-empty-icon" />
             <div className="pver-card-empty-title">{t('upload.dropTitle')}</div>
-            <div className="pver-card-empty-sub">{t('upload.dropHint')}</div>
+            <div className="pver-card-empty-sub">{multiple ? t('review.multiple') : t('upload.dropHint')}</div>
           </>
         )}
       </div>
@@ -87,16 +93,14 @@ export function UploadCard({ assets, slot, upload, shell, t }) {
         <input
           ref={inputRef}
           type="file"
+          multiple={multiple}
           accept="image/png,image/jpeg,image/webp"
           style={{ display: 'none' }}
           data-testid={`pver-input-${slot}`}
           onChange={(event) => {
-            const file = event.target.files?.[0];
+            setActiveSlot(slot);
+            accept(event.target.files);
             event.target.value = '';
-            if (file) {
-              setActiveSlot(slot);
-              acceptFile(file, slot);
-            }
           }}
         />
         <button

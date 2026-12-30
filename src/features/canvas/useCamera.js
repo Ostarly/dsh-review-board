@@ -60,9 +60,9 @@ function useWheelZoom({
         const side = cx < geo.panels.dividerX ? 'design' : 'actual';
         const g = geo[side];
         const logicalX = (cx - (g.pane.x + g.pane.width / 2 + panX)) / zoom + g.logical.width / 2;
-        const logicalY = (cy - (g.pane.y + g.pane.height / 2 + panY)) / zoom + g.logical.height / 2;
+        const logicalY = (cy - (g.pane.y + g.pane.height / 2 + panY)) / zoom + layout.height / 2;
         setPanX(cx - (g.pane.x + g.pane.width / 2) - (logicalX - g.logical.width / 2) * nextZoom);
-        setPanY(cy - (g.pane.y + g.pane.height / 2) - (logicalY - g.logical.height / 2) * nextZoom);
+        setPanY(cy - (g.pane.y + g.pane.height / 2) - (logicalY - layout.height / 2) * nextZoom);
       } else {
         const centerX = viewport.width / 2;
         const centerY = viewport.height / 2;
@@ -89,7 +89,6 @@ function fitIssue({ mode, viewport, layout, setZoom, setPanX, setPanY, userAdjus
       const rect = imageRegionToCmpRect(region, display);
       if (mode === 'side') {
         rect.x += (layout.width - display.width) / 2;
-        rect.y += (layout.height - display.height) / 2;
       }
       rects.push(rect);
     }

@@ -22,7 +22,7 @@ export function getSidePaneGeometry(width, height, layout, zoom, panX, panY) {
       logical: rect,
       screen: {
         x: pane.x + pane.width / 2 + panX - w / 2,
-        y: pane.y + pane.height / 2 + panY - h / 2,
+        y: pane.y + pane.height / 2 + panY - (layout.height * zoom) / 2,
         width: w,
         height: h,
       },

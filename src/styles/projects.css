@@ -148,3 +148,59 @@
   display: block;
   width: 100%;
 }
+
+.pver-directory .pver-project-open {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pver-directory .pver-project-open small {
+  margin-top: 3px;
+}
+.pver-directory .pver-project-open strong {
+  font-size: 13px;
+}
+.pver-directory .pver-project > button:last-child,
+.pver-page + button {
+  color: var(--pver-muted);
+}
+
+.pver-strip .pver-versions[hidden] {
+  display: none;
+}
+.pver-strip .pver-version:not(:has(img)) input {
+  position: static;
+}
+.pver-strip .pver-version:not(:has(img)) b {
+  display: none;
+}
+.pver-strip .pver-versions:has(> .pver-version:only-child) {
+  min-width: 0;
+}
+.pver-strip-scroll {
+  display: contents;
+}
+@container (max-width:820px) {
+  .pver-strip .pver-strip-scroll {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    min-width: 0;
+    flex: 1;
+  }
+  .pver-strip .pver-strip-scroll > button,
+  .pver-strip [data-action='batch'] {
+    flex: none;
+  }
+  .pver-strip .pver-drawer {
+    max-width: 23%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pver-strip [data-action='batch']:enabled {
+    padding: 7px 10px;
+  }
+}

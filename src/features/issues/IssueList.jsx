@@ -1,5 +1,5 @@
 import { Filters } from './Filters.jsx';
-import { formatIssueNumber } from '../../services/export/index.js';
+import { IssueRows } from './IssueRows.jsx';
 import { IssueDetail } from './IssueDetail.jsx';
 import { ExportBar } from './ExportBar.jsx';
 
@@ -17,19 +17,12 @@ export function IssueList({
   patchTask,
   reports,
   saveState,
+  versionName,
 }) {
   const { issues, dismissed } = task;
   const { diffState, runDiff } = analysis;
-  const {
-    issuesCollapsed,
-    filtered,
-    setIssuesCollapsed,
-    selectedIssueId,
-    setPart,
-    setSelectedIssueId,
-    selectedIssue,
-  } = selection;
-  const { focusIssue } = camera;
+  const { issuesCollapsed, filtered, setIssuesCollapsed, selectedIssue } = selection;
+
   const detected = issues.filter((i) => i.source === 'diff').length;
   const diffMessage =
     diffState.status === 'computing'
@@ -46,6 +39,7 @@ export function IssueList({
   return (
     <aside className="pver-issues" data-testid="pver-issues" data-collapsed={issuesCollapsed || undefined}>
       <div className="pver-issues-head">
+        <strong>{tr('review.list')}</strong>
         <span>
           {filtered.length} {tr('board.groups')} · {filtered.reduce((sum, i) => sum + (i.count || 1), 0)}{' '}
           {tr('board.changes')}
@@ -85,35 +79,9 @@ export function IssueList({
                 {issues.length ? tr('board.noMatchingIssues') : t('issues.empty')}
               </div>
             ) : (
-              filtered.map((issue) => (
-                <button
-                  key={issue.id}
-                  type="button"
-                  className="pver-issue"
-                  data-issue-id={issue.id}
-                  data-selected={selectedIssueId === issue.id}
-                  data-status={issue.status}
-                  title={issue.title}
-                  onClick={() => {
-                    setPart(null);
-                    setSelectedIssueId(issue.id);
-                    focusIssue(issue);
-                  }}
-                >
-                  <span className="pver-issue-num" data-status={issue.status}>
-                    {formatIssueNumber(issues.indexOf(issue))}
-                  </span>
-                  <span className="pver-issue-copy">
-                    <span className="pver-issue-title">{issue.title}</span>
-                    {issue.details?.length > 1 && issue.tags?.length > 0 && (
-                      <small>{issue.tags.map((tag) => t(`category.${tag}`)).join(' · ')}</small>
-                    )}
-                    <span className="pver-note">{issue.description}</span>
-                    {issue.suggestion && <span className="pver-fix">{issue.suggestion}</span>}
-                  </span>
-                  <span className="pver-sev">{issue.severity}</span>
-                </button>
-              ))
+              <IssueRows
+                {...{ selection, task, camera, assets, tr, t, currentLang, versionName, removeIssue, shell }}
+              />
             )}
           </div>
           {selectedIssue && (

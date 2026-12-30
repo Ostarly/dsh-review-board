@@ -81,6 +81,32 @@ export async function reviewAndMeasure({ page, screenshot }, detectedCount) {
     initialIssueCount + 1,
   );
   assert.equal(await page.inputValue('[data-field="issueTitle"]'), '手动标注问题');
+  const manual = page.locator('.pver-issue[data-selected=true]');
+  const original = await manual.locator('.pver-note').innerText();
+  assert.match(original, /\d+×\d+ px.*#[0-9A-F]{6}.*#[0-9A-F]{6}.*%/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByTestId('pver-canvas').getAttribute('data-tool'), 'pan');
+  await page.mouse.move(actualCenterX, actualCenterY);
+  await page
+    .getByTestId('marker-tip')
+    .getByText(/点击定位清单/)
+    .waitFor({ timeout: 3000 });
+  await page.mouse.click(actualCenterX, actualCenterY);
+  assert.equal(await manual.locator('.pver-note').innerText(), original);
+  await page.mouse.move(1, 1);
+  await page.getByTestId('marker-tip').waitFor({ state: 'detached' });
+  const edit = page.locator('.pver-row:has(.pver-issue[data-selected=true]) [data-action=edit-note]');
+  await edit.click();
+  const draft = page.getByTestId('note-draft');
+  await draft.fill('取消修改');
+  await page.keyboard.press('Escape');
+  assert.equal(await manual.locator('.pver-note').innerText(), original);
+  await edit.click();
+  await draft.fill('按钮和标题之间需留白');
+  await screenshot('edit.png');
+  await page.click('[data-action=save-note]');
+  assert.equal(await manual.locator('.pver-note').innerText(), '按钮和标题之间需留白');
+  assert.match(await page.getByTestId('selection-note').textContent(), /按钮和标题之间需留白/);
   await page.fill('[data-field="issueTitle"]', '手动标注项');
   await page.fill('[data-field="issueSuggestion"]', '请研发确认边距');
   await page.click('[data-action="confirm"]');

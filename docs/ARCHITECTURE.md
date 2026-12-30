@@ -18,4 +18,6 @@
 
 ## 构建边界
 
+批量导出由 `services/versions` 逐稿读取已走查数据，`services/export` 负责格式和打包。只有导出服务中的 `archive.js` 可引入 `fflate`，构建时内联 ZIP 逻辑，不向宿主索取额外模块。
+
 esbuild 先把 Worker 编成内联脚本，再生成浏览器 factory。运行时仅向宿主索取 React 与 JSX runtime。`pnpm verify` 在内存中重建并核对文件，检查 npm 包是否包含运行入口及其依赖。

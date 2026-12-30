@@ -70,9 +70,24 @@ function comparePixels(
   // differ solely due to antialiasing. Keep strong interior changes and shifts.
   function similarNeighbour(data, other, x, y) {
     const j = 4 * (y * w + x);
+    // A resampled edge can be a blend of two colours even when neither
+    // individual neighbour has the resulting RGB value.
+    let low = 0,
+      high = 0,
+      min = Infinity,
+      max = -Infinity;
     for (let row = Math.max(y - 1, topRow); row <= Math.min(y + 1, bottomRow - 1); row++) {
       for (let col = Math.max(x - 1, 0); col <= Math.min(x + 1, right - 1); col++) {
         const k = 4 * (row * w + col);
+        const light = other[k] + other[k + 1] + other[k + 2];
+        if (light < min) {
+          min = light;
+          low = k;
+        }
+        if (light > max) {
+          max = light;
+          high = k;
+        }
         if (
           Math.max(
             Math.abs(data[j] - other[k]),
@@ -83,7 +98,12 @@ function comparePixels(
           return true;
       }
     }
-    return false;
+    if (max - min < 48) return false;
+    const t = clamp((data[j] + data[j + 1] + data[j + 2] - min) / (max - min), 0, 1);
+    for (let c = 0; c < 3; c++)
+      if (Math.abs(data[j + c] - other[low + c] - t * (other[high + c] - other[low + c])) > threshold * 1.5)
+        return false;
+    return true;
   }
 
   for (let y = topRow; y < bottomRow; y++) {

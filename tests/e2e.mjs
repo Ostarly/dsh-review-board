@@ -1,3 +1,4 @@
+import { illustrations } from './e2e/illustrations.mjs';
 import { openWorkspace } from './e2e/openWorkspace.mjs';
 import { reviewAndMeasure } from './e2e/reviewAndMeasure.mjs';
 import { exportAndRestore } from './e2e/exportAndRestore.mjs';
@@ -7,6 +8,8 @@ import { resampling } from './e2e/resampling.mjs';
 import { versions } from './e2e/versions.mjs';
 import { vision } from './e2e/vision.mjs';
 import { projects } from './e2e/projects.mjs';
+import { regions } from './e2e/regions.mjs';
+import { uploads } from './e2e/uploads.mjs';
 import { legacy } from './e2e/legacy.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -47,6 +50,7 @@ try {
     await exportAndRestore(tools, titles);
     return count;
   });
+  await run(illustrations);
   await run(typography);
   await run(roundedOutlines);
   await run(resampling);
@@ -55,6 +59,8 @@ try {
     await vision(tools);
     await projects(tools);
   });
+  await run(regions);
+  await run(uploads);
   await run(legacy);
   console.log(`E2E_OK: detected=${detectedCount}, artifacts=${artifactDir}`);
 } finally {

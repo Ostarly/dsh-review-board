@@ -43,10 +43,9 @@ function drawFrame({ camera, task, assets, shell, selection, tools, analysis }) 
   const borderColor = readVar('--dsw-alias-border-l2', 'rgba(127,127,127,0.28)');
   const paneBg = readVar('--dsw-alias-bg-layer-1', 'rgba(127,127,127,0.06)');
   const z = zoom || 1;
-  const designColor = '#3b73e8';
   const actualColor = '#e5484d';
   const font = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif';
-  const sideLogical = (side) => (side === 'design' ? designLogical : actualLogical);
+  const sideLogical = (side) => layout[`${side}Rect`];
   const issueNumbers = buildIssueNumberMap(issues);
   hitBoxes.current = [];
   const badges = [];
@@ -58,7 +57,7 @@ function drawFrame({ camera, task, assets, shell, selection, tools, analysis }) 
   };
 
   const drawIssueBoxes = createMarkers({
-    designColor,
+    layout,
     actualColor,
     selection,
     task,

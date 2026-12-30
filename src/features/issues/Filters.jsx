@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { SEVERITIES, CATEGORIES } from './options.js';
 
 export function Filters({ tr, selection, task, t }) {
   const { filters, setFilters, unfocus, level, counts } = selection;
   const { issues } = task;
+  const [advanced, setAdvanced] = useState(false);
   return (
     <>
       {' '}
@@ -29,39 +31,73 @@ export function Filters({ tr, selection, task, t }) {
         </div>
         {t('issues.counts', { pending: counts.pending, confirmed: counts.confirmed, ignored: counts.ignored })}
       </div>
-      <div className="pver-filters">
-        {Object.entries({
-          severity: [tr('board.priority'), ...SEVERITIES],
-          category: [tr('board.type'), ...CATEGORIES],
-          status: [tr('board.status'), 'pending', 'confirmed', 'ignored'],
-        }).map(([key, [label, ...values]]) => (
-          <select
-            key={key}
-            aria-label={label}
-            data-filter={key}
-            value={filters[key] || ''}
-            onChange={(e) => {
-              setFilters({ ...filters, level: key === 'severity' ? '' : filters.level, [key]: e.target.value });
-              unfocus();
-            }}
-          >
-            <option value="">{label}</option>
-            {values.map((value) => (
-              <option key={value} value={value}>
-                {key === 'category'
-                  ? t(`category.${value}`)
-                  : key === 'severity'
-                    ? `${value} (${issues.filter((i) => i.severity === value).length})`
-                    : {
-                        pending: tr('board.pending'),
-                        confirmed: tr('board.confirmed'),
-                        ignored: tr('board.ignored'),
-                      }[value]}
-              </option>
-            ))}
-          </select>
-        ))}
+      <div className="pver-type-bar">
+        <div className="pver-types">
+          {['', 'color', 'size', 'layout', 'typography', 'icon', 'border', 'content', 'manual'].map((key) => (
+            <button
+              key={key}
+              data-type={key}
+              aria-pressed={(filters.category || '') === key}
+              onClick={() => {
+                setFilters({ ...filters, category: key });
+                unfocus();
+              }}
+            >
+              {key === 'layout'
+                ? tr('review.position')
+                : key === 'typography'
+                  ? tr('review.text')
+                  : key
+                    ? t(`category.${key}`)
+                    : tr('review.allTypes')}
+            </button>
+          ))}
+        </div>
+        <button
+          className="pver-btn pver-btn-sm"
+          data-action="filters"
+          aria-expanded={advanced}
+          onClick={() => setAdvanced(!advanced)}
+        >
+          {tr('review.filters')}
+          {filters.severity || filters.status || filters.category ? ' •' : ''}
+        </button>
       </div>
+      {advanced && (
+        <div className="pver-filters">
+          {Object.entries({
+            severity: [tr('board.priority'), ...SEVERITIES],
+            category: [tr('board.type'), ...CATEGORIES],
+            status: [tr('board.status'), 'pending', 'confirmed', 'ignored'],
+          }).map(([key, [label, ...values]]) => (
+            <select
+              key={key}
+              aria-label={label}
+              data-filter={key}
+              value={filters[key] || ''}
+              onChange={(e) => {
+                setFilters({ ...filters, level: key === 'severity' ? '' : filters.level, [key]: e.target.value });
+                unfocus();
+              }}
+            >
+              <option value="">{label}</option>
+              {values.map((value) => (
+                <option key={value} value={value}>
+                  {key === 'category'
+                    ? t(`category.${value}`)
+                    : key === 'severity'
+                      ? `${value} (${issues.filter((i) => i.severity === value).length})`
+                      : {
+                          pending: tr('board.pending'),
+                          confirmed: tr('board.confirmed'),
+                          ignored: tr('board.ignored'),
+                        }[value]}
+                </option>
+              ))}
+            </select>
+          ))}
+        </div>
+      )}
     </>
   );
 }
