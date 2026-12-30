@@ -157,3 +157,19 @@ export function LocateIcon({ size, className }) {
     </Svg>
   );
 }
+
+export function EditIcon({ size = 14 }) {
+  return (
+    <Svg size={size}>
+      <path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M13 20h8" />
+    </Svg>
+  );
+}
+export function CopyIcon({ size = 14 }) {
+  return (
+    <Svg size={size}>
+      <rect x="8" y="8" width="13" height="13" rx="2" />
+      <path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2" />
+    </Svg>
+  );
+}

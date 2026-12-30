@@ -31,6 +31,15 @@ export function ExportBar({ task, patchTask, t, reports, saveState }) {
         >
           {busy ? '…' : t('common.exportPng')}
         </button>
+        <button
+          type="button"
+          className="pver-btn pver-btn-sm"
+          data-action="export-json"
+          disabled={busy}
+          onClick={reports.handleExportJson}
+        >
+          JSON
+        </button>
       </div>
       <div>{saveState === 'saved' ? t('storage.saved') : saveState === 'failed' ? t('storage.failed') : ''}</div>
     </div>

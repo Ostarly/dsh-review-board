@@ -1,4 +1,5 @@
 import { rgb, contrast } from './color.js';
+import { matchImagery } from './imagery.js';
 import { extract } from './extract.js';
 import { matchThinOutlines, traceStroke } from './outlines.js';
 function score(a, b) {
@@ -126,6 +127,19 @@ function clearBackgroundFringe(groups, { regions, w, h, design, actual, residual
       }
   }
 }
+// Bound fractional-scale font hinting by both geometry and ink coverage.
+function hintingOnly(left, right, changed, count) {
+  return (
+    left?.kind === 'line' &&
+    right &&
+    !changed.includes('color') &&
+    Math.abs(left.x - right.x) <= 1 &&
+    Math.abs(left.y - right.y) <= 1 &&
+    Math.abs(left.height - right.height) <= 1 &&
+    Math.abs(left.width - right.width) <= Math.max(1, left.width * 0.025) &&
+    count < Math.min(left.width * left.height, right.width * right.height) * 0.025
+  );
+}
 function measurePairs(groups, traced, a, b, frame) {
   const { w, residual, indices, seen, norm, clip, threshold, regions } = frame;
   let count = 0;
@@ -160,6 +174,7 @@ function measurePairs(groups, traced, a, b, frame) {
     if (count < Math.min(12, Math.ceil(el.n * 0.4))) continue;
     for (let k = 0; k < count; k++) residual[4 * indices[k] + 3] = 0;
     if (el.kind === 'line') clearTextEdges(left, right, changed, frame);
+    if (clip.resampled && hintingOnly(left, right, changed, count)) continue;
     const region = {
       ...norm(el),
       kind: el.kind,
@@ -173,16 +188,19 @@ function measurePairs(groups, traced, a, b, frame) {
   }
 }
 export function matchElements(design, actual, w, h, clip, heat, threshold) {
-  const a = extract(design, w, h, clip),
-    b = extract(actual, w, h, clip);
-  // On noisy photographic pages avoid quadratic matching; leave the heatmap available.
-  if (a.elements.length + b.elements.length > 1800) return { regions: [], residual: heat };
-  const groups = pairElements(a, b);
   const residual = heat.slice(),
     regions = [];
+  const norm = (r) => r && { x: r.x / w, y: r.y / h, width: r.width / w, height: r.height / h };
+  const image = matchImagery({ design, actual, w, clip, threshold, norm, residual, regions });
+  if (image.coarse) return { regions, residual };
+  const a = extract(design, w, h, clip),
+    b = extract(actual, w, h, clip);
+  a.elements = a.elements.filter(image.keepLeft);
+  b.elements = b.elements.filter(image.keepRight);
+  if (a.elements.length + b.elements.length > 1800) return { regions, residual };
+  const groups = pairElements(a, b);
   const seen = new Uint8Array(w * h),
     indices = new Int32Array(w * h);
-  const norm = (r) => r && { x: r.x / w, y: r.y / h, width: r.width / w, height: r.height / h };
   matchThinOutlines(design, actual, w, clip, residual, seen, indices, (box, colors, pixels) => {
     const bounds = norm(box);
     regions.push({

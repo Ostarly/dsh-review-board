@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   selectExportIssues,
   buildMarkdownReport,
+  buildJsonReport,
   buildExportFilename,
   renderReportPng,
 } from '../../services/export/index.js';
@@ -78,5 +79,11 @@ export function useExport({ task, showToast, t, currentLang, assets }) {
     }
   }
 
-  return { busy, handleExportMarkdown, handleExportPng };
+  function handleExportJson() {
+    if (!selectExportIssues(issues, includePending).length) return showToast(t('export.needIssues'));
+    const blob = new Blob([buildJsonReport(task)], { type: 'application/json;charset=utf-8' });
+    downloadBlob(blob, buildExportFilename(taskName, 'json', currentLang()));
+    showToast(t('review.exported', { n: 1 }));
+  }
+  return { busy, handleExportMarkdown, handleExportPng, handleExportJson };
 }

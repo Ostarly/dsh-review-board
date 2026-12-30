@@ -1,5 +1,13 @@
 export const note = {
   zh: {
+    'note.page': '页面结构差异较大',
+    'note.checkPage': '请核对页面、状态与滚动位置。以下按区域列出，无法可靠逐项配对',
+    'note.section': '内容区待核对',
+    'note.checkSection': '实现稿可见范围 {size} px，请对照设计稿核对该区域',
+    'note.image': '图片区域',
+    'note.appearance': '画面变化',
+    'note.compareImage': '{size} px 图片区域内的画面有变化',
+    'note.checkImage': '核对整张素材及其裁切范围',
     'note.firstLine': '首行文字',
     'note.supportingText': '辅助文字',
     'note.iconOrGraphic': '图标或图形',
@@ -48,6 +56,15 @@ export const note = {
     'note.region': '左 {left}、顶 {top}，变化范围 {size}，{pixels} 个采样点不同',
   },
   en: {
+    'note.page': 'Page structures differ substantially',
+    'note.checkPage':
+      'Check the page, state and scroll position. Individual matches are uncertain, so review by area',
+    'note.section': 'Review content area',
+    'note.checkSection': 'Check this {size} px area against the design',
+    'note.image': 'Image area',
+    'note.appearance': 'Appearance changed',
+    'note.compareImage': 'Content differs within the {size} px image area',
+    'note.checkImage': 'Check the source image and its crop',
     'note.firstLine': 'First line',
     'note.supportingText': 'Supporting text',
     'note.iconOrGraphic': 'Icon or graphic',

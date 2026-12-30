@@ -19,6 +19,40 @@ function addPosition(a, d, parentShift, layout, text, notes, fixes) {
   );
   fixes.push(text('note.moveBack') + direction(-dx, -dy));
 }
+function locationText(region, text) {
+  const horizontal = region.x + region.width / 2,
+    vertical = region.y + region.height / 2;
+  return (
+    (vertical < 1 / 3 ? text('note.top') : vertical < 2 / 3 ? text('note.middle') : text('note.bottom')) +
+    (horizontal < 1 / 3 ? text('note.left') : horizontal < 2 / 3 ? text('note.center') : text('note.right'))
+  );
+}
+function coarseNote({ kind, actual, colors }, actualRegion, place, text, size) {
+  const page = kind === 'page';
+  return {
+    designRegion: null,
+    actualRegion,
+    category: 'visual',
+    confidence: 'low',
+    severity: 'P2',
+    title: page ? text('note.page') : [place, text('note.section')].join(' · '),
+    description: page
+      ? [text('note.checkPage'), ...colors.map(hex)].join(' · ')
+      : text('note.checkSection', { size: size(actual) }),
+    suggestion: text('note.checkVisibilityAndPage'),
+  };
+}
+function addSize(a, d, layout, text, notes, fixes, tags, size) {
+  tags.push(text('note.size'));
+  const dw = (a.width - d.width) * layout.width,
+    dh = (a.height - d.height) * layout.height;
+  const diff = [
+    Math.abs(dw) > 0.01 && `${dw > 0 ? text('note.wider') : text('note.narrower')}${formatNumber(Math.abs(dw))}px`,
+    Math.abs(dh) > 0.01 && `${dh > 0 ? text('note.taller') : text('note.shorter')}${formatNumber(Math.abs(dh))}px`,
+  ].filter(Boolean);
+  notes.push(text('note.visibleSize') + `${size(d)} → ${size(a)} px (${diff.join(', ')})`);
+  fixes.push(text('note.match') + size(d) + ' px');
+}
 export function annotate(region, layout, lang = 'zh', parentShift) {
   const text = translator(lang);
   const { kind, changed = [], colors = [] } = region;
@@ -28,6 +62,7 @@ export function annotate(region, layout, lang = 'zh', parentShift) {
   const size = (r) => `${formatNumber(r.width * layout.width)}×${formatNumber(r.height * layout.height)}`;
   const type =
     {
+      image: text('note.image'),
       line: text('note.textLikeRow'),
       border: text('note.outline'),
       fill: text('note.fill'),
@@ -37,11 +72,8 @@ export function annotate(region, layout, lang = 'zh', parentShift) {
     fixes = [],
     tags = [];
   const { design: d, actual: a } = region;
-  const horizontal = region.x + region.width / 2,
-    vertical = region.y + region.height / 2;
-  const place =
-    (vertical < 1 / 3 ? text('note.top') : vertical < 2 / 3 ? text('note.middle') : text('note.bottom')) +
-    (horizontal < 1 / 3 ? text('note.left') : horizontal < 2 / 3 ? text('note.center') : text('note.right'));
+  const place = locationText(region, text);
+  if (kind === 'page' || kind === 'section') return coarseNote(region, actualRegion, place, text, size);
   let category = 'visual';
   if (!kind) {
     notes.push(
@@ -57,10 +89,15 @@ export function annotate(region, layout, lang = 'zh', parentShift) {
     category = 'content';
     tags.push(d ? text('note.possiblyMissing') : text('note.possiblyAdded'));
     notes.push(
-      `${d ? text('note.designOnly') : text('note.implementationOnly')} · ${size(d || a)} · ${hex(colors[d ? 0 : 1])}`,
+      `${d ? text('note.designOnly') : text('note.implementationOnly')} · ${size(d || a)}${kind === 'image' ? '' : ' · ' + hex(colors[d ? 0 : 1])}`,
     );
     fixes.push(text('note.checkVisibilityAndPage'));
   } else {
+    if (kind === 'image' && changed.includes('visual')) {
+      tags.push(text('note.appearance'));
+      notes.push(text('note.compareImage', { size: size(a) }));
+      fixes.push(text('note.checkImage'));
+    }
     if (changed.includes('position')) {
       category = 'layout';
       tags.push(text('note.position'));
@@ -68,17 +105,7 @@ export function annotate(region, layout, lang = 'zh', parentShift) {
     }
     if (changed.includes('size')) {
       category = 'size';
-      tags.push(text('note.size'));
-      const dw = (a.width - d.width) * layout.width,
-        dh = (a.height - d.height) * layout.height;
-      const diff = [
-        Math.abs(dw) > 0.01 &&
-          `${dw > 0 ? text('note.wider') : text('note.narrower')}${formatNumber(Math.abs(dw))}px`,
-        Math.abs(dh) > 0.01 &&
-          `${dh > 0 ? text('note.taller') : text('note.shorter')}${formatNumber(Math.abs(dh))}px`,
-      ].filter(Boolean);
-      notes.push(text('note.visibleSize') + `${size(d)} → ${size(a)} px (${diff.join(', ')})`);
-      fixes.push(text('note.match') + size(d) + ' px');
+      addSize(a, d, layout, text, notes, fixes, tags, size);
     }
     if (changed.includes('color')) {
       if (category === 'visual') category = 'color';

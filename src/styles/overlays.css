@@ -81,31 +81,6 @@
 .pver-levels button[aria-pressed='true'] {
   background: color-mix(in srgb, var(--pver-blue) 14%, transparent);
 }
-.pver-vision {
-  position: absolute;
-  z-index: 15;
-  inset: 0;
-  overflow: auto;
-  padding: 20px;
-  background: var(--dsw-alias-bg-base, Canvas);
-  white-space: normal;
-}
-.pver-vision > * {
-  display: block;
-  max-width: 500px;
-  margin: 12px auto;
-}
-.pver-vision img {
-  width: 48%;
-  height: 34vh;
-  object-fit: contain;
-}
-@container (max-width: 820px) {
-  .pver-levels {
-    display: none;
-  }
-}
-
 .pver-tiles figcaption {
   height: 42px;
   display: flex;

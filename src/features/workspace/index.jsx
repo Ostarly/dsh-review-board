@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { translator } from '../../i18n/index.js';
 import { useTask, initialTask } from './useTask.js';
 import { useShell } from './useShell.js';
@@ -16,6 +17,21 @@ const defaultUseTabInfo = () => ({
   tab: { id: 'local-tab', visible: true },
 });
 
+function DesignInput({ upload }) {
+  return (
+    <input
+      hidden
+      type="file"
+      ref={upload.designInputRef}
+      accept="image/png,image/jpeg,image/webp"
+      onChange={(e) => {
+        if (e.target.files.length) upload.acceptFile(e.target.files[0], 'design');
+        e.target.value = '';
+      }}
+    />
+  );
+}
+
 export function ReviewPanel({
   t: tProp,
   useTabInfo = defaultUseTabInfo,
@@ -28,6 +44,9 @@ export function ReviewPanel({
   theme,
   jump,
   onJump,
+  versionName,
+  addVersions,
+  tiles,
 }) {
   const t = typeof tProp === 'function' ? tProp : (key) => key;
   const tabInfo = useTabInfo();
@@ -101,6 +120,15 @@ export function ReviewPanel({
     isNarrow,
     setError,
   });
+  useEffect(() => {
+    if (!tiles || jump || task.view === 'setup') tools.setTiled(false);
+  }, [!!tiles, jump, task.view]);
+  useEffect(() => {
+    if (controller?.current) {
+      controller.current.chooseDesign = () => upload.designInputRef.current?.click();
+      controller.current.enterWorkspace = enterWorkspace;
+    }
+  });
   const reports = useExport({ task, showToast, t, currentLang, assets });
   useJump({ jump, restored, assets, task, enterWorkspace, analysis, camera, selection, rootRef, onJump });
 
@@ -131,7 +159,7 @@ export function ReviewPanel({
       tabIndex={0}
       data-testid="pver-root"
       data-view={view}
-      data-mode={mode}
+      data-mode={tools.tiled ? 'tile' : mode}
       onMouseDown={handleRootMouseDown}
       onPointerDownCapture={markUserAction}
       onKeyDownCapture={(event) => {
@@ -144,6 +172,16 @@ export function ReviewPanel({
           event.altKey
         )
           return;
+        if (event.target.closest('dialog')) return;
+        if (event.key === 'Escape' && tools.tiled) {
+          tools.setTiled(false);
+          return;
+        }
+        if (event.key === 'Escape' && tools.tool === 'mark') {
+          tools.changeTool('pan');
+          tools.setDragRect(null);
+          return;
+        }
         if (event.key === 'Escape') unfocus();
         if (event.key === '0') fitView();
         if (event.key.toLowerCase() === 'r') runDiff();
@@ -161,6 +199,7 @@ export function ReviewPanel({
       />
       {view === 'setup' ? (
         <Setup
+          addVersions={addVersions}
           t={t}
           upload={upload}
           assets={assets}
@@ -171,7 +210,17 @@ export function ReviewPanel({
         />
       ) : (
         <div className="pver-workspace">
+          <DesignInput upload={upload} />
           <Toolbar
+            tilesAvailable={!!tiles}
+            showIssue={(issue) => {
+              tools.setTiled(false);
+              selection.setFilters({});
+              selection.setIssuesCollapsed(false);
+              selection.setPart(null);
+              selection.setSelectedIssueId(issue.id);
+              camera.focusIssue(issue);
+            }}
             tools={tools}
             task={task}
             vision={vision}
@@ -179,13 +228,13 @@ export function ReviewPanel({
             setIssues={setIssues}
             analysis={analysis}
             currentLang={currentLang}
-            shell={shell}
             t={t}
             patchTask={patchTask}
             camera={camera}
           />
           <div className="pver-main">
             <Surface
+              tiles={tools.tiled ? tiles : null}
               task={task}
               camera={camera}
               assets={assets}
@@ -199,12 +248,19 @@ export function ReviewPanel({
               theme={theme}
             />
             <IssueList
+              versionName={versionName}
               task={task}
               analysis={analysis}
               t={t}
               tr={tr}
               selection={selection}
-              camera={camera}
+              camera={{
+                ...camera,
+                focusIssue: (issue) => {
+                  tools.setTiled(false);
+                  camera.focusIssue(issue);
+                },
+              }}
               assets={assets}
               currentLang={currentLang}
               shell={shell}

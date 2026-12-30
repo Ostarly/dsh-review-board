@@ -204,3 +204,59 @@
   text-overflow: ellipsis;
   max-width: 60%;
 }
+
+.pver-inline-tiles {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: var(--pver-tint);
+  overflow: auto;
+  padding: 8px;
+}
+.pver-canvas-wrap:has(.pver-inline-tiles) > :not(.pver-inline-tiles) {
+  visibility: hidden;
+}
+.pver-inline-tiles .pver-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 8px;
+}
+.pver-inline-tiles button {
+  font: inherit;
+  background: none;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+}
+.pver-inline-tiles figcaption button {
+  white-space: nowrap;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.pver-selection-note {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 92%;
+  border-radius: 7px;
+  padding: 5px 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--pver-ink);
+  background: var(--dsw-alias-bg-base, Canvas);
+  border: var(--pver-rule);
+  font-size: 12px;
+  pointer-events: none;
+  box-shadow: 0 2px 14px #25224a26;
+}
+.pver-chip[data-mark='true'] {
+  background: var(--pver-tint);
+  color: var(--pver-ink);
+}
+.pver-canvas-wrap,
+.pver-setup {
+  background: var(--pver-subtle);
+}

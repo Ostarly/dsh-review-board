@@ -6,4 +6,8 @@ import responsive from './responsive.css';
 import projects from './projects.css';
 import overlays from './overlays.css';
 import theme from './theme.css';
-export default [base, setup, workspace, issues, responsive, projects, overlays, theme].join('\n');
+import review from './review.css';
+import findings from './findings.css';
+export default [base, setup, workspace, issues, responsive, projects, overlays, theme, review, findings].join(
+  '\n',
+);

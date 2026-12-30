@@ -11,6 +11,15 @@ export async function exportAndRestore(
   assert.match(markdown, /^# UI 走查报告 — 邀请好友页/);
   assert.match(markdown, /按钮高度不足/);
   assert.match(markdown, /手动标注项/);
+  assert.match(markdown, /按钮和标题之间需留白/);
+  const json = JSON.parse(
+    fs.readFileSync(await clickDownload('[data-action=export-json]', 'review.json'), 'utf8'),
+  );
+  const manual = json.issues.find((i) => i.source === 'manual');
+  assert.equal(manual.description, '按钮和标题之间需留白');
+  assert.match(manual.originalDescription, /#[0-9A-F]{6}/);
+  assert.ok(json.issues.every((i) => i.status === 'confirmed'));
+  assert.ok(!JSON.stringify(json).includes('data:image'));
   assert.match(markdown, /- 优先级: P1/);
   assert.match(markdown, /请研发确认边距/);
   assert.ok(!markdown.includes(ignoredTitle), 'ignored issue leaked into report');

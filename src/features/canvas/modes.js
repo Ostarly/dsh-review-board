@@ -8,13 +8,12 @@ function drawSwipe({ ctx, drawImage, drawIssueBoxes, designImage, actualImage, w
   ctx.rect(0, 0, divider, height);
   ctx.clip();
   drawImage(designImage, geo.design);
-  drawIssueBoxes('design', geo.design, { dashed: true });
   ctx.restore();
   ctx.save();
   ctx.beginPath();
   ctx.rect(divider, 0, width - divider, height);
   ctx.clip();
-  drawIssueBoxes('actual', geo.actual);
+  drawIssueBoxes(geo.actual);
   ctx.restore();
   ctx.save();
   ctx.strokeStyle = 'rgba(255,255,255,0.9)';
@@ -75,7 +74,6 @@ export function drawSide({
   ctx.rect(geo.design.pane.x, geo.design.pane.y, geo.design.pane.width, geo.design.pane.height);
   ctx.clip();
   drawImage(designImage, geo.design.screen);
-  drawIssueBoxes('design', geo.design.screen);
   ctx.restore();
 
   ctx.save();
@@ -83,7 +81,7 @@ export function drawSide({
   ctx.rect(geo.actual.pane.x, geo.actual.pane.y, geo.actual.pane.width, geo.actual.pane.height);
   ctx.clip();
   drawImage(actualImage, geo.actual.screen);
-  drawIssueBoxes('actual', geo.actual.screen);
+  drawIssueBoxes(geo.actual.screen);
   ctx.restore();
 
   ctx.save();
@@ -124,16 +122,14 @@ export function drawComparison(
     drawImage(flashSide === 'design' ? designImage : actualImage, geo[flashSide]);
   } else if (mode === 'annotate') {
     drawImage(actualImage, geo.actual);
-    drawIssueBoxes('actual', geo.actual);
-    drawIssueBoxes('design', geo.design, { missingOnly: true, dashed: true });
+    drawIssueBoxes(geo.actual);
   } else if (mode === 'overlay') {
     drawImage(actualImage, geo.actual);
     ctx.save();
     ctx.globalAlpha = clamp(opacity, 0, 100) / 100;
     drawImage(designImage, geo.design);
     ctx.restore();
-    drawIssueBoxes('design', geo.design, { dashed: true });
-    drawIssueBoxes('actual', geo.actual);
+    drawIssueBoxes(geo.actual);
   } else if (mode === 'swipe') {
     drawSwipe({ ctx, drawImage, drawIssueBoxes, designImage, actualImage, width, height, swipeX, geo });
   } else if (mode === 'heat') {
@@ -145,8 +141,7 @@ export function drawComparison(
       ctx.drawImage(heat.canvas, geo.cmp.x, geo.cmp.y, geo.cmp.width, geo.cmp.height);
       ctx.restore();
     }
-    drawIssueBoxes('design', geo.design, { dashed: true });
-    drawIssueBoxes('actual', geo.actual);
+    drawIssueBoxes(geo.actual);
   }
   if (!flash) drawOverlays(geo, sideScreenRect);
   else if (pick && pick.side === flashSide) drawOverlays(geo, sideScreenRect);

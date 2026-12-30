@@ -9,7 +9,7 @@ export function initialTask(sessionId) {
     platform: 'ios',
     designLogicalWidth: 375,
     actualLogicalWidth: 393,
-    alignByWidth: false,
+    alignByWidth: true,
     ignoreTop: 0,
     ignoreBottom: 0,
     mode: 'side',

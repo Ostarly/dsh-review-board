@@ -114,3 +114,17 @@ export async function loadTaskState(sessionId) {
     tx.onabort = () => reject(tx.error);
   });
 }
+
+// Read only image keys when building the project directory.
+export async function loadVersionStatus(sessionId) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([TASKS, IMAGES], 'readonly');
+    const task = tx.objectStore(TASKS).get(sessionId);
+    const images = tx.objectStore(IMAGES);
+    const design = images.getKey(`${sessionId}:design`);
+    const actual = images.getKey(`${sessionId}:actual`);
+    tx.oncomplete = () => resolve({ task: task.result, design: design.result, actual: actual.result });
+    tx.onabort = () => reject(tx.error);
+  });
+}

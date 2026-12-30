@@ -6,15 +6,25 @@ import { build } from 'esbuild';
 import semver from 'semver';
 import { VisionService } from '../../index.js';
 
-test('plugin supports the legacy and current DSH runtimes without a version exemption', () => {
+test('DSH manifest preserves legacy boundaries and admits future runtimes without a ceiling', () => {
   const { engines } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-  const supports = (version) => semver.satisfies(version, engines.dsh, { includePrerelease: true });
-  for (const version of ['0.3.0-rc.4', '0.3.0', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.0']) {
-    assert.ok(supports(version), `DSH ${version} rejected by ${engines.dsh}`);
+  const options = { includePrerelease: true };
+  for (const version of [
+    '0.3.0-rc.4',
+    '0.3.0',
+    '0.4.0-rc.1',
+    '0.4.0-rc.2',
+    '0.4.1-alpha.1',
+    '0.5.0-rc.1',
+    '1.0.0',
+  ]) {
+    assert.ok(semver.satisfies(version, engines.dsh, options), `DSH ${version} rejected by ${engines.dsh}`);
   }
-  for (const version of ['0.3.0-rc.3', '0.4.0-alpha.1', '0.5.0-rc.1']) {
-    assert.equal(supports(version), false, version);
+  for (const version of ['0.3.0-rc.3', '0.4.0-alpha.1']) {
+    assert.equal(semver.satisfies(version, engines.dsh, options), false, version);
   }
+  assert.ok(semver.subset('^0.3.0-rc.4', engines.dsh, options));
+  assert.ok(semver.subset('>=0.4.0-rc.1', engines.dsh, options));
 });
 
 test('packed plugin contains the complete Host graph and DSH client assets', async () => {

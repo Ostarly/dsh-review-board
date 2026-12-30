@@ -56,42 +56,36 @@ export function getLogicalSize(image, logicalWidth) {
 }
 
 /**
- * Layout of both images inside a shared comparison coordinate space.
- * By default both images are placed at their own logical size, top-left aligned
- * (no forced same-width stretch). Optionally both are uniformly scaled to the
- * wider logical viewport.
+ * Width alignment measures both images in design units. Native mode retains
+ * independent logical sizes. Neither mode stretches the image vertically.
  */
-export function getCompareLayout(designLogical, actualLogical, alignByWidth = false) {
-  const cmpWidth = Math.max(designLogical.width, actualLogical.width);
-  if (!alignByWidth) {
-    const cmpHeight = Math.max(designLogical.height, actualLogical.height);
-    return {
-      width: cmpWidth,
-      height: cmpHeight,
-      designRect: { x: 0, y: 0, width: designLogical.width, height: designLogical.height },
-      actualRect: { x: 0, y: 0, width: actualLogical.width, height: actualLogical.height },
-    };
-  }
-  const designK = cmpWidth / designLogical.width;
-  const actualK = cmpWidth / actualLogical.width;
-  const designRect = {
-    x: 0,
-    y: 0,
-    width: cmpWidth,
-    height: designLogical.height * designK,
-  };
-  const actualRect = {
-    x: 0,
-    y: 0,
-    width: cmpWidth,
-    height: actualLogical.height * actualK,
-  };
+export function getCompareLayout(designLogical, actualLogical, alignByWidth = true) {
+  const { width, height } = designLogical;
+  const actualWidth = alignByWidth ? width : actualLogical.width;
+  const actualHeight = actualLogical.height * (actualWidth / actualLogical.width);
   return {
-    width: cmpWidth,
-    height: Math.max(designRect.height, actualRect.height),
-    designRect,
-    actualRect,
+    width: Math.max(width, actualWidth),
+    height: Math.max(height, actualHeight),
+    designRect: { x: 0, y: 0, width, height },
+    actualRect: { x: 0, y: 0, width: actualWidth, height: actualHeight },
   };
+}
+
+// A projected marker never changes the evidence of what was actually observed.
+export function actualMarker(issue, layout) {
+  if (issue.actualRegion) return issue.actualRegion;
+  if (!issue.designRegion || !layout) return null;
+  const r = imageRegionToCmpRect(issue.designRegion, layout.designRect);
+  return cmpRegionToImageRegion(
+    {
+      x: r.x / layout.width,
+      y: r.y / layout.height,
+      width: r.width / layout.width,
+      height: r.height / layout.height,
+    },
+    layout,
+    layout.actualRect,
+  );
 }
 
 /** Fit zoom (CSS px per logical unit) for the current mode and canvas size. */

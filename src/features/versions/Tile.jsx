@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { count } from './helpers.js';
-import { getCompareLayout, getLogicalSize } from '../../core/geometry/index.js';
+import { actualMarker, getCompareLayout, getLogicalSize } from '../../core/geometry/index.js';
 import { formatIssueNumber } from '../../services/export/index.js';
 export function Preview({ image }) {
   const [url, setUrl] = useState();
@@ -17,6 +17,15 @@ export function Preview({ image }) {
 }
 
 export function Tile({ record, name, open }) {
+  const task = record?.task;
+  const layout =
+    task && record.design && record.actual
+      ? getCompareLayout(
+          getLogicalSize(record.design, task.designLogicalWidth),
+          getLogicalSize(record.actual, task.actualLogicalWidth),
+          task.alignByWidth,
+        )
+      : null;
   return (
     <figure>
       <figcaption>
@@ -32,25 +41,7 @@ export function Tile({ record, name, open }) {
         </button>
         {record?.task?.issues.map((issue, index) => {
           if (issue.status === 'ignored') return null;
-          let r = issue.actualRegion;
-          if (!r && issue.designRegion && record.design && record.actual) {
-            const { designLogicalWidth, actualLogicalWidth, alignByWidth } = record.task;
-            const layout = getCompareLayout(
-              getLogicalSize(record.design, designLogicalWidth),
-              getLogicalSize(record.actual, actualLogicalWidth),
-              alignByWidth,
-            );
-            const sx = layout.designRect.width / layout.actualRect.width,
-              sy = layout.designRect.height / layout.actualRect.height;
-            const { x, y, width, height } = issue.designRegion;
-            if (x * sx >= 1 || y * sy >= 1) return null;
-            r = {
-              x: x * sx,
-              y: y * sy,
-              width: Math.min(width * sx, 1 - x * sx),
-              height: Math.min(height * sy, 1 - y * sy),
-            };
-          }
+          const r = actualMarker(issue, layout);
           if (!r) return null;
           return (
             <button

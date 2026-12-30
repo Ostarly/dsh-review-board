@@ -68,6 +68,11 @@
           if (path !== '/api') throw new Error('Bad gateway');
           window.__VISION_CALLS__.push({ endpoint, payload });
           if (endpoint === 'uiReview/models') return { ok: true, value: window.__MODELS__ || [] };
+          if (window.__REJECT__) return { ok: false };
+          if (window.__DELAY__)
+            return new Promise((resolve) => {
+              window.finishLate = () => resolve({ ok: true, value: window.__FINDINGS__ });
+            });
           if (window.__STALL__)
             return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
           return { ok: true, value: window.__FINDINGS__ };

@@ -6,6 +6,7 @@ import {
   getLogicalSize,
   getCompareLayout,
   getFitZoom,
+  getSidePaneGeometry,
   getDiffGridSize,
   placeBadge,
   cmpRegionToImageRegion,
@@ -31,7 +32,7 @@ test('logical dimensions derive from native width and scale', () => {
   assert.equal(logical.scale, 3);
 });
 
-test('compare layout keeps logical sizes by default and uniformly scales when align-by-width is on', () => {
+test('compare layout defaults to design width and respects the original size opt-out', () => {
   const design = { width: 375, height: 812 };
   const actual = { width: 393, height: 852 };
   const plain = getCompareLayout(design, actual, false);
@@ -41,11 +42,12 @@ test('compare layout keeps logical sizes by default and uniformly scales when al
   assert.deepEqual(plain.actualRect, { x: 0, y: 0, width: 393, height: 852 });
 
   const aligned = getCompareLayout(design, actual, true);
-  assert.equal(aligned.width, 393);
-  assert.equal(aligned.designRect.width, 393);
-  assert.ok(Math.abs(aligned.designRect.height - (812 * 393) / 375) < 1e-6);
-  assert.equal(aligned.actualRect.width, 393);
-  assert.equal(aligned.actualRect.height, 852);
+  assert.deepEqual(getCompareLayout(design, actual), aligned);
+  assert.equal(aligned.width, 375);
+  assert.equal(aligned.designRect.width, 375);
+  assert.equal(aligned.designRect.height, 812);
+  assert.equal(aligned.actualRect.width, 375);
+  assert.ok(Math.abs(aligned.actualRect.height - (852 * 375) / 393) < 1e-6);
 });
 
 test('fit zoom fits both images in side-by-side and comparison layout in single view', () => {
@@ -64,11 +66,15 @@ test('side-by-side fit zoom respects align-by-width layout rects', () => {
   const design = { width: 300, height: 600 };
   const actual = { width: 400, height: 600 };
   const aligned = getCompareLayout(design, actual, true);
-  assert.equal(aligned.designRect.width, 400);
-  assert.ok(Math.abs(aligned.designRect.height - 800) < 1e-6);
+  assert.equal(aligned.designRect.width, 300);
+  assert.equal(aligned.designRect.height, 600);
+  assert.equal(aligned.actualRect.height, 450);
   const side = getFitZoom('side', 1000, 900, aligned, 24, 16);
+  const panes = getSidePaneGeometry(1000, 900, aligned, side, 3, 8);
+  assert.equal(panes.actual.screen.y, panes.design.screen.y);
+  assert.equal(panes.actual.screen.width, panes.design.screen.width);
   const pane = (1000 - 16) / 2;
-  const expected = Math.min((pane - 48) / 400, (900 - 48) / 800);
+  const expected = Math.min((pane - 48) / 300, (900 - 48) / 600);
   assert.ok(Math.abs(side - expected) < 1e-9);
 });
 

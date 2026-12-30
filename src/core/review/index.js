@@ -121,11 +121,21 @@ function fringe(r, root, paired, w, h) {
     const edge = paired ? union(root.design, root.actual) : root.design || root.actual;
     const nearX = Math.min(Math.abs(r.x - edge.x), Math.abs(r.x + r.width - edge.x - edge.width)) * w;
     const nearY = Math.min(Math.abs(r.y - edge.y), Math.abs(r.y + r.height - edge.y - edge.height)) * h;
+    if (
+      paired &&
+      root.kind === 'fill' &&
+      root.changed.includes('size') &&
+      nearX <= 2.01 &&
+      nearY <= 2.01 &&
+      Math.max(r.width * w, r.height * h) <= 20.01
+    )
+      return true;
     if ((r.width * w <= 4.01 && nearX <= 2.01) || (r.height * h <= 2.01 && nearY <= 2.01)) return true;
   }
   return false;
 }
 function elementRole(r, child, lines, text) {
+  if (r.kind === 'image') return text('note.image');
   return r.kind === 'line' && child
     ? lines.length > 1 && r === lines[0]
       ? text('note.firstLine')
@@ -143,6 +153,7 @@ function elementRole(r, child, lines, text) {
 function addTags(tags, changes, r) {
   for (const c of changes)
     tags.add(c === 'position' ? 'layout' : c === 'added' || c === 'missing' ? 'content' : c);
+  if (r.kind === 'image') tags.add('content');
   if (r.kind === 'line') tags.add('typography');
   if (r.kind === 'detail') tags.add('icon');
   if (r.kind === 'border') tags.add('border');
@@ -185,8 +196,8 @@ export function groupIssues(regions, layout, lang = 'zh') {
       details.push({ ...note, bounds: bounds(note), role: label, changes, colors: r.colors, relative });
     }
     const grouped = parts.length > 0 && container(root);
-    const title = grouped && paired ? text('note.component', { count: count }) : base.title;
     const combined = details.length > 1;
+    const title = grouped && paired ? text('note.component', { count: count }) : base.title;
     const signature = JSON.stringify(details.map((d) => [d.designRegion, d.actualRegion, d.changes, d.colors]));
     return {
       ...base,
@@ -202,7 +213,9 @@ export function groupIssues(regions, layout, lang = 'zh') {
       evidenceLevel: 'C',
       pixels: root.pixels,
       severity:
-        tags.has('content') || Math.max(Math.abs(dx * w), Math.abs(dy * h)) >= 9.999 ? 'P1' : base.severity,
+        paired && root.kind !== 'image' && Math.max(Math.abs(dx * w), Math.abs(dy * h)) >= 9.999
+          ? 'P1'
+          : base.severity,
       description: combined ? details.map((d) => `${d.role}  ${d.description}`).join('\n') : base.description,
       suggestion: combined ? [...new Set(details.map((d) => d.suggestion))].join('\n') : base.suggestion,
     };

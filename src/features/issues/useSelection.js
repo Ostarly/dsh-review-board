@@ -24,7 +24,19 @@ export function useSelection({ task, markUserAction, setIssues, camera }) {
   const counts = useMemo(() => countIssuesByStatus(issues), [issues]);
   function updateIssue(id, patch) {
     markUserAction();
-    setIssues((prev) => prev.map((issue) => (issue.id === id ? { ...issue, ...patch } : issue)));
+    setIssues((prev) =>
+      prev.map((issue) =>
+        issue.id === id
+          ? {
+              ...issue,
+              ...('description' in patch
+                ? { originalDescription: issue.originalDescription ?? issue.description }
+                : {}),
+              ...patch,
+            }
+          : issue,
+      ),
+    );
   }
 
   function unfocus() {
