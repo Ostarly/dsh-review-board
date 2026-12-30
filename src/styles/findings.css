@@ -4,6 +4,8 @@
 .pver-issues-head {
   gap: 5px;
   flex-wrap: wrap;
+  padding-block: 10px;
+  font-size: 14px;
 }
 .pver-issues-head > span {
   font-weight: 400;
@@ -34,8 +36,8 @@
 .pver-types {
   display: flex;
   overflow: auto;
-  gap: 5px;
-  padding: 6px 9px 3px;
+  gap: 3px;
+  padding: 6px 6px 3px;
   flex: none;
   scrollbar-width: thin;
 }
@@ -49,14 +51,14 @@
   border-radius: 22px;
   white-space: nowrap;
   font-size: 11px;
-  padding: 2px 8px;
+  padding: 2px 5px;
 }
 .pver-row {
   position: relative;
   flex: none;
 }
 .pver-row .pver-issue {
-  padding: 12px 8px;
+  padding: 10px 8px;
   border: 0;
   border-left: 3px solid transparent;
   border-bottom: var(--pver-rule);
@@ -91,16 +93,17 @@
 .pver-row .pver-issue-copy {
   line-height: 1.55;
   gap: 5px;
-  min-height: 58px;
+  min-height: 54px;
+  font-size: 13px;
 }
 .pver-row .pver-sev {
-  width: 64px;
+  width: 72px;
   text-align: center;
   white-space: nowrap;
 }
 .pver-row-actions {
   position: absolute;
-  top: 35px;
+  top: 30px;
   right: 6px;
   display: flex;
 }
@@ -120,24 +123,6 @@
   color: var(--pver-ink);
 }
 @container (max-width:820px) {
-  .pver-levels button {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 4px;
-    padding: 0 2px;
-  }
-  .pver-levels b {
-    font-size: 13px;
-    line-height: 18px;
-  }
-  .pver-issues-counts {
-    padding-block: 2px;
-  }
-  .pver-issues {
-    max-height: 49%;
-    min-height: 0;
-  }
   .pver-canvas-wrap {
     min-height: 100px;
   }
@@ -149,9 +134,6 @@
   }
   .pver-types {
     padding-block: 3px;
-  }
-  .pver-issue-detail {
-    min-height: 145px;
   }
   .pver-toolbar {
     gap: 3px;
@@ -203,18 +185,14 @@
 .pver-issues-foot > div:last-child {
   order: 1;
 }
-.pver-issue-copy .pver-fix,
 .pver-issue-copy .pver-note {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
+  -webkit-line-clamp: 3;
   overflow: hidden;
 }
 .pver-row:has([data-selected='true']) .pver-issue-copy :is(.pver-note, .pver-fix) {
   display: block;
-}
-.pver-row .pver-issue-copy small:first-of-type {
-  color: var(--pver-blue);
 }
 .pver-row .pver-issue-copy small:last-of-type {
   color: var(--pver-muted);
@@ -236,18 +214,12 @@
   .pver-issue-copy .pver-note {
     -webkit-line-clamp: 2;
   }
-  .pver-issue-copy .pver-fix {
-    -webkit-line-clamp: 1;
-  }
   .pver-issues-foot .pver-export-row {
     order: 0;
     flex: auto;
   }
   .pver-issues-foot {
     gap: 2px;
-  }
-  .pver-issues .pver-issue-detail {
-    min-height: 105px;
   }
 }
 

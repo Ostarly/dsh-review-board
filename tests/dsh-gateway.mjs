@@ -26,7 +26,10 @@ export async function checkGateway(cli, image) {
       async *stream(opts) {
         calls++;
         assert.equal(opts.messages[0].content.filter((x) => x.type === 'image').length, 2);
-        yield { type: 'text-delta', text: '[{"kind":"copy","role":"button","box":[0,0,1,1]}]' };
+        yield {
+          type: 'text-delta',
+          text: '[{"kind":"alignment","role":"title","target":"center","box":[0,0,1,1]}]',
+        };
       },
     }),
   });
@@ -44,7 +47,7 @@ export async function checkGateway(cli, image) {
     const route = { provider: 'test', model: 'vision' };
     const review = { ...route, confirmed: true, local: [], images: [image, image] };
     assert.deepEqual((await request('models')).value, [route]);
-    assert.equal((await request('inspect', { review })).value?.[0]?.kind, 'copy');
+    assert.equal((await request('inspect', { review })).value?.[0]?.target, 'center');
     assert.equal((await request('models', {}, 'guest')).ok, false);
     assert.equal((await request('inspect', { review }, 'guest')).ok, false);
     assert.equal(calls, 1);

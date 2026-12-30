@@ -111,7 +111,15 @@ async function checkArtwork(page) {
     .getByText(/327×52 → 327×44 px/)
     .first()
     .waitFor();
-  console.log(`DSH ${version} · artwork and button size verified`);
+  await issues.getByText('将高度从 44 px 调整为 52 px', { exact: true }).waitFor();
+  const expand = page.locator('[data-action=expand-list]');
+  if (await expand.isVisible()) await expand.click();
+  const board = await page.locator('.pver-board').boundingBox();
+  const rail = await page.getByTestId('pver-issues').boundingBox();
+  assert.ok(Math.abs(board.y - rail.y) < 1 && Math.abs(board.height - rail.height) < 1);
+  assert.ok(Math.abs(board.x + board.width - rail.x - rail.width) < 1);
+  if (await expand.isVisible()) await expand.click();
+  console.log(`DSH ${version} · artwork, height correction and full-height issue list verified`);
 }
 
 const server = spawn(process.execPath, [cli, 'web', '--no-open', '--host', '127.0.0.1', '--port', '0'], options);

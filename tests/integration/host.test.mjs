@@ -4,6 +4,7 @@ import { VisionService } from '../../index.js';
 test('Host refuses unconfirmed, cancelled, non-owner and text routes before storing attachments', async () => {
   let saved = 0,
     calls = 0;
+  const finding = { kind: 'alignment', role: 'title', target: 'center', box: [0, 0, 1, 0.2] };
   const ctx = {
     invocation: { peer: { principal: { kind: 'owner' } } },
     attachments: {
@@ -24,7 +25,9 @@ test('Host refuses unconfirmed, cancelled, non-owner and text routes before stor
           assert.equal(options.messages[0].content.length, 3);
           assert.equal(options.tools, undefined);
           yield { type: 'text-delta', text: '[' };
-          yield { type: 'text-delta', text: ']' };
+          assert.match(options.system, /implementation/i);
+          assert.match(options.system, /status bar/i);
+          yield { type: 'text-delta', text: JSON.stringify(finding) + ']' };
         },
       }),
     },
@@ -42,7 +45,7 @@ test('Host refuses unconfirmed, cancelled, non-owner and text routes before stor
   assert.equal(saved, 0);
   assert.equal(calls, 0);
   ctx.invocation.peer.principal.kind = 'owner';
-  assert.deepEqual(await service.inspect(req, signal), []);
+  assert.deepEqual(await service.inspect(req, signal), [finding]);
   assert.equal(saved, 1);
   assert.equal(calls, 1);
 });

@@ -28,17 +28,13 @@
 
   .pver-issues {
     width: 100%;
-    max-height: 46%;
+    max-height: 49%;
     border-left: none;
     border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.22));
   }
 
   .pver-canvas-wrap {
     min-height: 240px;
-  }
-
-  .pver-issue-detail {
-    max-height: 36%;
   }
 }
 

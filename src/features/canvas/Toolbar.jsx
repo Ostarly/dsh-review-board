@@ -6,6 +6,7 @@ export function Toolbar({
   task,
   vision,
   showIssue,
+  showResults,
   assets,
   setIssues,
   analysis,
@@ -27,6 +28,8 @@ export function Toolbar({
       <VisionPanel
         vision={vision}
         showIssue={showIssue}
+        showResults={showResults}
+        layout={assets.layout}
         design={designImage}
         actual={actualImage}
         issues={issues}

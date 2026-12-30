@@ -41,7 +41,7 @@ function isStatusBand(box, { actual, w, clip }, bg) {
   if (clip.top || box.y > clip.right * 0.07 || box.height > clip.right * 0.05 || box.width < clip.right * 0.7)
     return false;
   for (let y = box.y; y < box.y + box.height; y++)
-    for (let x = Math.floor(clip.right * 0.25); x < clip.right * 0.75; x++) {
+    for (let x = Math.floor(clip.right * 0.3); x < clip.right * 0.7; x++) {
       if (contrast(rgb(actual, y * w + x), bg) > 12) return false;
     }
   return true;

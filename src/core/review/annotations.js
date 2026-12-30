@@ -1,7 +1,7 @@
 import { translator } from '../../i18n/index.js';
 import { cmpRegionToImageRegion, formatNumber } from '../geometry/index.js';
 
-const hex = (value) => `#${value.toString(16).padStart(6, '0').toUpperCase()}`;
+import { hex, moveBy, resizeTo } from './corrections.js';
 
 function addPosition(a, d, parentShift, layout, text, notes, fixes) {
   const dx = (a.x - d.x - (parentShift?.[0] || 0)) * layout.width,
@@ -17,7 +17,7 @@ function addPosition(a, d, parentShift, layout, text, notes, fixes) {
   notes.push(
     (parentShift ? text('note.relativeToContainer') : text('note.implementationMoved')) + direction(dx, dy),
   );
-  fixes.push(text('note.moveBack') + direction(-dx, -dy));
+  fixes.push(moveBy(-dx, -dy, text));
 }
 function locationText(region, text) {
   const horizontal = region.x + region.width / 2,
@@ -37,9 +37,11 @@ function coarseNote({ kind, actual, colors }, actualRegion, place, text, size) {
     severity: 'P2',
     title: page ? text('note.page') : [place, text('note.section')].join(' · '),
     description: page
-      ? [text('note.checkPage'), ...colors.map(hex)].join(' · ')
+      ? [text('note.checkPage'), colors.length && text('note.background') + colors.map(hex).join(' → ')]
+          .filter(Boolean)
+          .join(' · ')
       : text('note.checkSection', { size: size(actual) }),
-    suggestion: text('note.checkVisibilityAndPage'),
+    suggestion: page ? text('vision.fix.page') : '',
   };
 }
 function addSize(a, d, layout, text, notes, fixes, tags, size) {
@@ -51,7 +53,8 @@ function addSize(a, d, layout, text, notes, fixes, tags, size) {
     Math.abs(dh) > 0.01 && `${dh > 0 ? text('note.taller') : text('note.shorter')}${formatNumber(Math.abs(dh))}px`,
   ].filter(Boolean);
   notes.push(text('note.visibleSize') + `${size(d)} → ${size(a)} px (${diff.join(', ')})`);
-  fixes.push(text('note.match') + size(d) + ' px');
+  const logical = (r) => ({ width: r.width * layout.width, height: r.height * layout.height });
+  fixes.push(resizeTo(logical(a), logical(d), text));
 }
 export function annotate(region, layout, lang = 'zh', parentShift) {
   const text = translator(lang);
@@ -91,7 +94,7 @@ export function annotate(region, layout, lang = 'zh', parentShift) {
     notes.push(
       `${d ? text('note.designOnly') : text('note.implementationOnly')} · ${size(d || a)}${kind === 'image' ? '' : ' · ' + hex(colors[d ? 0 : 1])}`,
     );
-    fixes.push(text('note.checkVisibilityAndPage'));
+    fixes.push(text(d ? 'note.restore' : 'note.remove'));
   } else {
     if (kind === 'image' && changed.includes('visual')) {
       tags.push(text('note.appearance'));

@@ -1,6 +1,6 @@
 import { Filters } from './Filters.jsx';
 import { IssueRows } from './IssueRows.jsx';
-import { IssueDetail } from './IssueDetail.jsx';
+import { useState, useEffect } from 'react';
 import { ExportBar } from './ExportBar.jsx';
 
 export function IssueList({
@@ -21,7 +21,12 @@ export function IssueList({
 }) {
   const { issues, dismissed } = task;
   const { diffState, runDiff } = analysis;
-  const { issuesCollapsed, filtered, setIssuesCollapsed, selectedIssue } = selection;
+  const { issuesCollapsed, filtered, setIssuesCollapsed } = selection;
+  const [expanded, setExpanded] = useState(false);
+  const full = shell.isNarrow && expanded && !issuesCollapsed;
+  useEffect(() => {
+    if (!shell.isNarrow) setExpanded(false);
+  }, [shell.isNarrow]);
 
   const detected = issues.filter((i) => i.source === 'diff').length;
   const diffMessage =
@@ -37,7 +42,18 @@ export function IssueList({
               : t('issues.none')
           : null;
   return (
-    <aside className="pver-issues" data-testid="pver-issues" data-collapsed={issuesCollapsed || undefined}>
+    <aside
+      className="pver-issues"
+      data-testid="pver-issues"
+      data-collapsed={issuesCollapsed || undefined}
+      data-full={full || undefined}
+      onKeyDown={(event) => {
+        if (full && event.key === 'Escape' && !event.target.closest('dialog')) {
+          setExpanded(false);
+          event.currentTarget.querySelector('[data-action=expand-list]').focus();
+        }
+      }}
+    >
       <div className="pver-issues-head">
         <strong>{tr('review.list')}</strong>
         <span>
@@ -45,12 +61,26 @@ export function IssueList({
           {tr('board.changes')}
         </span>
         <div className="pver-issues-actions">
+          {shell.isNarrow && !issuesCollapsed && (
+            <button
+              type="button"
+              className="pver-btn pver-btn-sm"
+              data-action="expand-list"
+              aria-expanded={full}
+              onClick={() => setExpanded(!full)}
+            >
+              {tr(full ? 'review.backCanvas' : 'review.fullList')}
+            </button>
+          )}
           <button
             type="button"
             className="pver-btn pver-btn-sm"
             data-action="toggle-issues"
             aria-expanded={!issuesCollapsed}
-            onClick={() => setIssuesCollapsed((value) => !value)}
+            onClick={() => {
+              setExpanded(false);
+              setIssuesCollapsed((value) => !value);
+            }}
           >
             {issuesCollapsed ? t('issues.expand') : t('issues.collapse')}
           </button>
@@ -70,10 +100,12 @@ export function IssueList({
           <Filters tr={tr} selection={selection} task={task} t={t} />{' '}
           {diffMessage && (
             <div className="pver-issue-msg" data-testid="pver-diff-msg" role="status">
-              {diffMessage}
+              {selection.filters.level === 'ai' && diffState.status === 'done'
+                ? tr('review.aiScope')
+                : diffMessage}
             </div>
           )}
-          <div className="pver-issue-list" data-testid="pver-issue-list">
+          <div key={selection.filters.level} className="pver-issue-list" data-testid="pver-issue-list">
             {filtered.length === 0 ? (
               <div className="pver-issue-empty">
                 {issues.length ? tr('board.noMatchingIssues') : t('issues.empty')}
@@ -81,22 +113,10 @@ export function IssueList({
             ) : (
               <IssueRows
                 {...{ selection, task, camera, assets, tr, t, currentLang, versionName, removeIssue, shell }}
+                returnToCanvas={() => setExpanded(false)}
               />
             )}
           </div>
-          {selectedIssue && (
-            <IssueDetail
-              selection={selection}
-              tr={tr}
-              issue={selectedIssue}
-              t={t}
-              assets={assets}
-              currentLang={currentLang}
-              shell={shell}
-              removeIssue={removeIssue}
-              camera={camera}
-            />
-          )}
           <ExportBar task={task} patchTask={patchTask} t={t} reports={reports} saveState={saveState} />{' '}
         </>
       )}

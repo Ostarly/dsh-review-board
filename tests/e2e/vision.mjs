@@ -100,12 +100,29 @@ export async function vision({ page, clickDownload, screenshot }) {
   await state.getByText(/1 条/).waitFor();
   await action('show-vision').click();
   await page.waitForSelector('.pver-issue[data-selected=true]:has-text("AI · 辅助文字")');
+  assert.match(await page.locator('.pver-issue[data-selected=true] .pver-fix').innerText(), /显示完整/);
+  assert.equal(await page.locator('.pver-issue').count(), 1);
+  await page.locator('[data-level=all]').click();
+  assert.equal(await page.locator('.pver-issue').count(), 2);
+  await page.locator('[data-level=ai]').click();
+  await page.locator('.pver-issue').click();
+  await page.fill('[data-field=issueSuggestion]', '加高文字区域，显示完整副标题');
+  await action('copy-note').click();
+  await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('显示完整副标题'));
+  await choose();
+  await action('send-vision').click();
+  await state.getByText(/1 条/).waitFor();
+  await page.getByText('加高文字区域，显示完整副标题', { exact: true }).first().waitFor();
   const payload = await page.evaluate(() => window.__VISION_CALLS__.at(-1).payload.args.review);
   assert.equal(payload.images.length, 2);
   assert.deepEqual(Object.keys(payload.local[0]), ['ref', 'category', 'design', 'actual']);
   assert.match(
     fs.readFileSync(await clickDownload('[data-action=export-md]', 'ai.md'), 'utf8'),
     /AI \(Stub \/ Vision\)/,
+  );
+  assert.match(
+    fs.readFileSync(await clickDownload('[data-action=export-json]', 'ai.json'), 'utf8'),
+    /显示完整副标题/,
   );
   await page.evaluate(() => {
     window.__DELAY__ = true;

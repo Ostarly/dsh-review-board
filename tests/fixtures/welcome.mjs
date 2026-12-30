@@ -1,5 +1,12 @@
 // Runs in the browser. The same composition can be exported at different scales.
-export function welcome({ scale = 1, houses = false, dark = false, shorter = false, missing = false }) {
+export function welcome({
+  offset = 0,
+  scale = 1,
+  houses = false,
+  dark = false,
+  shorter = false,
+  missing = false,
+}) {
   const canvas = document.createElement('canvas');
   canvas.width = 375 * scale;
   canvas.height = 812 * scale;
@@ -21,6 +28,8 @@ export function welcome({ scale = 1, houses = false, dark = false, shorter = fal
   box(0, 0, 375, 812, paper);
   text(dark ? '9:41' : '15:58', 24, 25, 'bold 12px');
   box(321, 15, 23, 10, ink, 3);
+  text('5G', 271, 25, 'bold 12px');
+  box(90, 15, 11, 10, ink, 3);
   if (!dark) text('grove', 24, 79, 'bold 26px');
   text('Sign in', 299, 78, 'bold 15px');
   const y = dark ? 165 : 114;
@@ -63,8 +72,8 @@ export function welcome({ scale = 1, houses = false, dark = false, shorter = fal
     box(24, 591, 20, 20, '#cc9650', 4);
     text('Find a helping hand', 56, 607, '15px');
   }
-  box(24, 678, 327, shorter ? 44 : 52, ink, 22);
-  text('Continue with Apple', 111, 709, 'bold 16px', paper);
+  box(24 + offset, 678, 327, shorter ? 44 : 52, ink, 22);
+  text('Continue with Apple', 111 + offset, 709, 'bold 16px', paper);
   text('Terms of use     ·     Privacy policy', 85, 775, '14px');
   return canvas.toDataURL().split(',')[1];
 }

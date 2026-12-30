@@ -4,7 +4,7 @@ import { semanticIssues } from '../../core/review/index.js';
 import { measurements, parseFindings } from '../../core/vision/index.js';
 
 const paint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-async function inspectPair({ vision, route, design, actual, local, lang, signal, step, model }) {
+async function inspectPair({ layout, vision, route, design, actual, local, lang, signal, step, model }) {
   step('review.prepare');
   await paint();
   signal.throwIfAborted();
@@ -22,12 +22,12 @@ async function inspectPair({ vision, route, design, actual, local, lang, signal,
   step('review.checking');
   await paint();
   signal.throwIfAborted();
-  return semanticIssues(parseFindings(JSON.stringify(rows), local.length), local, lang, model);
+  return semanticIssues(parseFindings(JSON.stringify(rows), local.length), local, lang, model, layout);
 }
 
 function mergeSuggestions(issues, results) {
   const kept = issues.filter(
-    (i) => i.source !== 'ai' || i.status !== 'pending' || i.originalDescription !== undefined,
+    (i) => i.source !== 'ai' || i.status !== 'pending' || i.edited || i.originalDescription !== undefined,
   );
   return [...kept, ...results.filter((r) => !kept.some((i) => i.id === r.id))];
 }
@@ -36,7 +36,15 @@ function locatedMeasurement(i) {
   return i.source === 'diff' && i.status !== 'ignored' && (i.designRegion || i.actualRegion);
 }
 
-export function useVision({ issues, tr, ready, vision, design, actual, lang, setIssues }) {
+function resultState(results, model, tr) {
+  return {
+    model,
+    id: results[0]?.id,
+    message: results.length ? tr('board.suggestions', { count: results.length }) : tr('review.empty'),
+  };
+}
+
+export function useVision({ showResults, issues, tr, ready, setIssues, vision, design, actual, layout, lang }) {
   const [routes, setRoutes] = useState(null);
   const [choice, setChoice] = useState('');
   const [state, setState] = useState(null);
@@ -96,14 +104,12 @@ export function useVision({ issues, tr, ready, vision, design, actual, lang, set
         setState(null);
         return;
       }
-      const results = await inspectPair({ vision, route, design, actual, local, lang, signal, step, model });
+      const pair = { vision, design, actual, layout, lang };
+      const results = await inspectPair({ ...pair, route, local, signal, step, model });
       signal.throwIfAborted();
       setIssues((old) => mergeSuggestions(old, results));
-      setState({
-        model,
-        id: results[0]?.id,
-        message: results.length ? tr('board.suggestions', { count: results.length }) : tr('review.empty'),
-      });
+      showResults(results.length > 0);
+      setState(resultState(results, model, tr));
     } catch {
       if (!signal.aborted) {
         setState({ message: tr(failure), retry: true, model });
