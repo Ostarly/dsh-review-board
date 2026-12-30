@@ -7,6 +7,7 @@ import {
   getCompareLayout,
   getFitZoom,
   getDiffGridSize,
+  placeBadge,
   cmpRegionToImageRegion,
   imageRegionToCmpRect,
   measureTwoPoints,
@@ -14,6 +15,7 @@ import {
   rgbToHex,
 } from '../src/geometry.js';
 import { computeDiff } from '../src/diff.js';
+import { annotate } from '../src/annotations.js';
 import {
   buildIssueNumberMap,
   buildMarkdownReport,
@@ -133,6 +135,66 @@ test('pixel diff finds the changed block and ignores identical pixels', () => {
   const identical = computeDiff(design, design, width, height, { threshold: 20 });
   assert.equal(identical.changedPixels, 0);
   assert.equal(identical.regions.length, 0);
+});
+
+test('measure both full boxes, not the two disjoint strips of a moved button', () => {
+  const a=makeRgba(160,120), b=a.slice();
+  paintRect(a,160,20,40,120,40);
+  paintRect(b,160,20,32,120,40);
+  const {regions}=computeDiff(a,b,160,120);
+  assert.equal(regions.length,1);
+  assert.deepEqual(regions[0].design,{x:20/160,y:40/120,width:120/160,height:40/120});
+  assert.deepEqual(regions[0].actual,{x:20/160,y:32/120,width:120/160,height:40/120});
+  const note=annotate(regions[0],getCompareLayout({width:320,height:240},{width:320,height:240}));
+  assert.match(note.description,/向上16/);
+  assert.match(note.suggestion,/向下16/);
+});
+
+test('report size and fill color together, ignore non-overlapping padding', () => {
+  const a=makeRgba(160,120), b=a.slice();
+  paintRect(a,160,20,40,120,40,[37,39,47]);
+  paintRect(b,160,20,40,114,26,[22,24,33]);
+  paintRect(b,160,150,0,10,120);
+  const {regions}=computeDiff(a,b,160,120,{threshold:12,overlapWidth:150});
+  assert.equal(regions.length,1);
+  const note=annotate(regions[0],getCompareLayout({width:160,height:120},{width:160,height:120}));
+  assert.match(note.description,/120×40 → 114×26/);
+  assert.match(note.description,/#25272F → #161821/);
+});
+
+test('unpaired additions do not invent a corresponding design box', () => {
+  const a=makeRgba(80,100), b=a.slice();
+  paintRect(b,80,25,10,25,20);
+  const {regions}=computeDiff(a,b,80,100);
+  assert.equal(regions[0].design,null);
+  assert.equal(regions[0].changed[0],'added');
+  assert.equal(computeDiff(b,a,80,100).regions[0].actual,null);
+});
+
+test('adjacent badges stay disjoint and inside their respective panes',()=>{
+  const taken=[],bounds={left:10,right:200,top:0,bottom:160};
+  for(const y of [30,34,39]) {
+    const pos=placeBadge({x:5,y,width:120,height:14},20,16,bounds,taken);
+    assert.ok(pos && pos.x>=10 && pos.x+20<=200 && pos.y>=0 && pos.y+16<=160);
+  }
+  for(const a of taken) for(const b of taken) if(a!==b) assert.ok(Math.abs(a.x-b.x)>=20 || Math.abs(a.y-b.y)>=16);
+});
+
+test('a dense texture is not a full-width text row',()=>{
+  const w=375,h=360,a=makeRgba(w,h);
+  let seed=0;
+  for(let i=0;i<w*h;i++) {
+    seed=(seed*1664525+1013904223)>>>0;
+    const c=seed%256;
+    a.set([c,c,c,255],4*i);
+  }
+  const b=a.slice();
+  paintRect(a,w,30,150,315,50);
+  paintRect(b,w,30,158,315,50);
+  const {regions}=computeDiff(a,b,w,h,{threshold:12});
+  assert.equal(regions.length,1);
+  assert.equal(regions[0].kind,'fill');
+  assert.equal(regions[0].actual.height,50/h);
 });
 
 test('ignored top region removes candidates in that band', () => {

@@ -8,11 +8,12 @@ import {
   getCompareLayout,
   getFitZoom,
   getDiffGridSize,
+  placeBadge,
   measureTwoPoints,
-  cmpRegionToImageRegion,
   imageRegionToCmpRect,
 } from './geometry.js';
 import { createDiffRunner } from './diff-runner.js';
+import { annotate } from './annotations.js';
 import {
   loadImageFile,
   loadImageBlob,
@@ -162,16 +163,12 @@ function roundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function candidateOverlapsIssue(candidate, issue) {
-  const check = (cand, existing) => {
-    if (!cand || !existing) return false;
-    const cx = cand.x + cand.width / 2;
-    const cy = cand.y + cand.height / 2;
-    const pad = 0.015;
-    return cx >= existing.x - pad && cx <= existing.x + existing.width + pad
-      && cy >= existing.y - pad && cy <= existing.y + existing.height + pad;
-  };
-  return check(candidate.designRegion, issue.designRegion) || check(candidate.actualRegion, issue.actualRegion);
+// Rechecks use both boxes, not the centre of one (a label can sit inside a button).
+function mergeResults(previous, fresh) {
+  const ids = new Set(fresh.map(item => item.id));
+  const kept = previous.filter(item => item.source !== 'diff' || ids.has(item.id) || item.status !== 'pending');
+  const existing = new Set(kept.map(item => item.id));
+  return kept.concat(fresh.filter(item => !existing.has(item.id)));
 }
 
 /**
@@ -236,6 +233,7 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   const rootRef = useRef(null);
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
+  const hitBoxes = useRef([]);
   const designInputRef = useRef(null);
   const actualInputRef = useRef(null);
   const designRef = useRef(null);
@@ -875,49 +873,42 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     setDiffState({ status: 'computing', count: 0, changed: 0, message: null });
     try {
       await new Promise((resolve) => setTimeout(resolve, 0));
-      const grid = getDiffGridSize(layout, 1200);
+      if(sequence !== diffSeqRef.current) return;
+      const grid = getDiffGridSize(layout, 2048);
       const gridScale = grid.width / layout.width;
+      const scaleY = grid.height / layout.height;
       const designData = rasteriseForDiff(designImage, layout.designRect, layout, grid);
       const actualData = rasteriseForDiff(actualImage, layout.actualRect, layout, grid);
       const options = {
-        threshold: 26,
-        ignoreTop: Math.round(ignoreTop * gridScale),
-        ignoreBottom: Math.round(ignoreBottom * gridScale),
+        threshold: 12,
+        resampled: Math.abs(designImage.width/layout.designRect.width-actualImage.width/layout.actualRect.width)>0.01,
+        overlapWidth: Math.floor(Math.min(layout.designRect.width,layout.actualRect.width)*gridScale + 1e-6),
+        overlapHeight: Math.floor(Math.min(layout.designRect.height,layout.actualRect.height)*scaleY + 1e-6),
+        ignoreTop: Math.round(ignoreTop * scaleY),
+        ignoreBottom: Math.round(ignoreBottom * scaleY),
         blockSize: Math.max(4, Math.round(8 * gridScale)),
         minBlockPixels: 5,
         minRegionPixels: 12,
-        maxRegions: 12,
+        maxRegions: 80,
       };
       const result = await diffRunnerRef.current.run(designData, actualData, grid.width, grid.height, options);
       if (sequence !== diffSeqRef.current) return;
       const heatCanvas = createHeatCanvas(result.heat, result.width, result.height);
       const fresh = result.regions
-        .map((region, index) => {
-          const designRegion = cmpRegionToImageRegion(region, layout, layout.designRect);
-          const actualRegion = cmpRegionToImageRegion(region, layout, layout.actualRect);
+        .map((region) => {
+          const note = annotate(region, layout, currentLang());
           return {
-            id: `diff-${Date.now()}-${index}`,
+            id: `diff-${region.kind || 'residual'}-${JSON.stringify([note.designRegion,note.actualRegion])}`,
             source: 'diff',
-            category: 'visual',
-            severity: 'P2',
-            title: t('issues.defaultDiffTitle', { n: index + 1 }),
-            description: t('issues.diffDescription'),
-            suggestion: '',
-            designRegion,
-            actualRegion,
+            ...note,
             evidenceLevel: 'C',
-            confidence: 'medium',
             status: 'pending',
             pixels: region.pixels,
           };
         })
         .filter((issue) => issue.designRegion || issue.actualRegion);
       setHeat({ canvas: heatCanvas, width: result.width, height: result.height, scale: gridScale });
-      setIssues((prev) => {
-        const kept = prev.filter((issue) => issue.source !== 'diff' || issue.status !== 'pending');
-        const appended = fresh.filter((candidate) => !kept.some((issue) => issue.source === 'diff' && candidateOverlapsIssue(candidate, issue)));
-        return [...kept, ...appended];
-      });
+      setIssues((prev) => mergeResults(prev, fresh));
       setDiffState({ status: 'done', count: result.regions.length, changed: result.changedPixels, message: null });
     } catch (err) {
       if (sequence !== diffSeqRef.current) return;
@@ -942,35 +933,27 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
   function focusIssue(issue) {
     if (!issue || !layout || !viewport.width || !viewport.height) return;
     const rects = [];
-    if (issue.designRegion) rects.push(imageRegionToCmpRect(issue.designRegion, layout.designRect));
-    if (issue.actualRegion) rects.push(imageRegionToCmpRect(issue.actualRegion, layout.actualRect));
+    for(const side of ['design','actual']) {
+      const region=issue[`${side}Region`], display=layout[`${side}Rect`];
+      if(!region) continue;
+      const rect=imageRegionToCmpRect(region,display);
+      if(mode==='side') {
+        rect.x+=(layout.width-display.width)/2;
+        rect.y+=(layout.height-display.height)/2;
+      }
+      rects.push(rect);
+    }
     if (rects.length === 0) return;
     const padX = 48;
     const padY = 80;
-    if (mode === 'side') {
-      const side = issue.actualRegion ? 'actual' : 'design';
-      const region = side === 'actual' ? issue.actualRegion : issue.designRegion;
-      const display = side === 'actual' ? layout.actualRect : layout.designRect;
-      const bw = Math.max(1, region.width * display.width);
-      const bh = Math.max(1, region.height * display.height);
-      const panels = computePanels(viewport.width, viewport.height, GAP);
-      const pane = panels[side];
-      const z = clamp(Math.min((pane.width - padX) / bw, (pane.height - padY) / bh), 0.2, 6);
-      const lcx = (region.x + region.width / 2) * display.width;
-      const lcy = (region.y + region.height / 2) * display.height;
-      setZoom(z);
-      setPanX(-(lcx - display.width / 2) * z);
-      setPanY(-(lcy - display.height / 2) * z);
-      userAdjustedRef.current = true;
-      return;
-    }
+    const availableWidth = mode==='side' ? (viewport.width-GAP)/2-padX : viewport.width-padX*2;
     const x0 = Math.min(...rects.map((r) => r.x));
     const y0 = Math.min(...rects.map((r) => r.y));
     const x1 = Math.max(...rects.map((r) => r.x + r.width));
     const y1 = Math.max(...rects.map((r) => r.y + r.height));
     const bw = Math.max(1, x1 - x0);
     const bh = Math.max(1, y1 - y0);
-    const z = clamp(Math.min((viewport.width - padX * 2) / bw, (viewport.height - padY) / bh), 0.2, 6);
+    const z = clamp(Math.min(availableWidth / bw, (viewport.height - padY) / bh), 0.02, 6);
     const cx = (x0 + x1) / 2;
     const cy = (y0 + y1) / 2;
     setZoom(z);
@@ -1171,6 +1154,18 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     setDragKind(null);
     try { canvasRef.current?.releasePointerCapture?.(event.pointerId); } catch { /* ignore */ }
     if (!drag) return;
+    if (drag.type === 'pan' && event.button === 0 && Math.hypot(event.clientX-drag.startClientX,event.clientY-drag.startClientY)<4) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      const x = event.clientX-rect.left, y = event.clientY-rect.top;
+      const hit = hitBoxes.current.filter(b => x>=b.x && x<=b.x+b.width && y>=b.y && y<=b.y+b.height && x>=b.min && x<=b.max)
+        .sort((a,b)=>a.width*a.height-b.width*b.height)[0];
+      setSelectedIssueId(hit?.id ?? null);
+      if (hit) {
+        setIssuesCollapsed(false);
+        requestAnimationFrame(()=>rootRef.current?.querySelector('.pver-issue[data-selected="true"]')?.scrollIntoView({block:'nearest'}));
+      }
+      return;
+    }
     if (drag.type !== 'mark') return;
     const canvas = canvasRef.current;
     setDragRect(null);
@@ -1258,6 +1253,8 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
     const font = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif';
     const sideLogical = (side) => (side === 'design' ? designLogical : actualLogical);
     const issueNumbers = buildIssueNumberMap(issues);
+    hitBoxes.current = [];
+    const badges=[];
 
     const drawImage = (asset, rect) => {
       ctx.imageSmoothingEnabled = true;
@@ -1272,6 +1269,10 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
         const region = side === 'design' ? issue.designRegion : issue.actualRegion;
         if (!region) continue;
         const box = normalizedRegionToScreen(region, screenRect);
+        const split = mode==='side' ? width/2 : mode==='swipe' ? swipeX*width : null;
+        const hit = {id:issue.id,min:split!==null && side==='actual'?split:0,max:split!==null && side==='design'?split:width};
+        if(box.x>hit.max || box.x+box.width<hit.min || box.y>height || box.y+box.height<0) continue;
+        hitBoxes.current.push({...hit,...box});
         const selected = issue.id === selectedIssueId;
         const number = issueNumbers.get(issue);
         ctx.save();
@@ -1290,11 +1291,11 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
         ctx.font = `700 ${selected ? 12 : 10}px ${font}`;
         const badgeW = ctx.measureText(number).width + 8;
         const badgeH = selected ? 18 : 15;
-        let badgeX = box.x;
-        let badgeY = box.y - badgeH - 2;
-        if (badgeY < 2) badgeY = box.y + 2;
-        if (badgeX + badgeW > width) badgeX = Math.max(0, width - badgeW);
-        if (badgeX < 0) badgeX = 0;
+        if (side==='design' && issue.actualRegion && (mode==='overlay'||mode==='heat')) {ctx.restore();continue;}
+        const pos=placeBadge(box,badgeW,badgeH,{left:hit.min,right:hit.max,top:0,bottom:height},badges,side==='actual');
+        if(!pos) {ctx.restore();continue;}
+        const {x:badgeX,y:badgeY}=pos;
+        hitBoxes.current.push({...hit,x:badgeX,y:badgeY,width:badgeW,height:badgeH});
         roundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 4);
         ctx.fillStyle = color;
         ctx.fill();
@@ -2079,7 +2080,11 @@ export function ReviewPanel({ t: tProp, useTabInfo = defaultUseTabInfo, toggleFu
                       }}
                     >
                       <span className="pver-issue-num" data-status={issue.status}>{formatIssueNumber(index)}</span>
-                      <span className="pver-issue-title">{issue.title}</span>
+                      <span className="pver-issue-copy">
+                        <span className="pver-issue-title">{issue.title}</span>
+                        <span className="pver-note">{issue.description}</span>
+                        {issue.suggestion && <span className="pver-fix">{issue.suggestion}</span>}
+                      </span>
                       <span className="pver-sev">{issue.severity}</span>
                     </button>
                   ))}

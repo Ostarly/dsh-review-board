@@ -138,6 +138,20 @@ export function getDiffGridSize(layout, maxDimension = 1200) {
   };
 }
 
+// Try both corners and then the outside edges before stacking badges.
+export function placeBadge(box, width, height, bounds, placed, preferRight=false) {
+  const left = box.x, right = box.x+box.width-width;
+  const xs = preferRight ? [right,left] : [left,right];
+  const ys = [box.y-height-2,box.y+box.height+2,box.y+2];
+  for (const y of ys) for (const x of xs) {
+    const rect = {x:clamp(x,bounds.left,bounds.right-width),y:clamp(y,bounds.top,bounds.bottom-height),width,height};
+    if (placed.some(p=>p.x<rect.x+width+1 && p.x+p.width+1>rect.x && p.y<rect.y+height+1 && p.y+p.height+1>rect.y)) continue;
+    placed.push(rect);
+    return rect;
+  }
+  return null;
+}
+
 /** Two-point measurement in logical units and native pixels. */
 export function measureTwoPoints(a, b, scale) {
   const dx = Math.abs(b.x - a.x);
