@@ -13,7 +13,7 @@ export function useSelection({ task, markUserAction, setIssues, camera }) {
     () =>
       issues.filter(
         (i) =>
-          (!filters.level || filters.level === level(i)) &&
+          (!filters.level || (filters.level === 'ai' ? i.source === 'ai' : filters.level === level(i))) &&
           (!filters.status || filters.status === i.status) &&
           (!filters.severity || filters.severity === i.severity) &&
           (!filters.category || filters.category === i.category || i.tags?.includes(filters.category)),
@@ -29,6 +29,7 @@ export function useSelection({ task, markUserAction, setIssues, camera }) {
         issue.id === id
           ? {
               ...issue,
+              ...(issue.source === 'ai' ? { edited: true } : {}),
               ...('description' in patch
                 ? { originalDescription: issue.originalDescription ?? issue.description }
                 : {}),
@@ -65,5 +66,13 @@ export function useSelection({ task, markUserAction, setIssues, camera }) {
     updateIssue,
     unfocus,
     resetSelection,
+    showResults(found, issue) {
+      setFilters(found ? { level: 'ai' } : {});
+      setIssuesCollapsed(false);
+      if (!issue) return unfocus();
+      setPart(null);
+      setSelectedIssueId(issue.id);
+      camera.focusIssue(issue);
+    },
   };
 }

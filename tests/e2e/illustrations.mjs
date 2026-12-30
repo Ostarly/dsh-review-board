@@ -109,4 +109,25 @@ export async function illustrations(tools) {
   await page.mouse.click(x + pane + 16, y);
   await page.locator('.pver-issue[data-selected=true]').waitFor();
   assert.deepEqual(await page.evaluate(() => window.__VISION_CALLS__), []);
+  const shifted = await openPair(tools, 'offset', {}, { offset: 10, shorter: true });
+  const ref = shifted.findIndex((i) => /327×52 → 327×44/.test(i.description)) + 1;
+  assert.ok(ref > 0);
+  await page.evaluate((n) => {
+    window.__MODELS__ = [{ provider: 'Stub', model: 'Vision' }];
+    window.__FINDINGS__ = ['position', 'size'].map((kind) => ({ kind, ref: n, role: 'appleLogin' }));
+  }, ref);
+  await page.click('[data-action=vision]');
+  await page.selectOption('[data-field=model]', '0');
+  await page.click('[data-action=send-vision]');
+  await page.locator('[data-level=ai][aria-pressed=true]').waitFor();
+  assert.deepEqual(await page.locator('.pver-issue .pver-fix').allTextContents(), [
+    '向左移动 10 px，将高度从 44 px 调整为 52 px',
+  ]);
+  await page.mouse.move(1, 1);
+  await page.locator('.pver-toast').waitFor({ state: 'hidden' });
+  await tools.screenshot('actions.png');
+  const report = fs.readFileSync(await clickDownload('[data-action=export-md]', 'actions.md'), 'utf8');
+  assert.match(report, /向左移动 10 px/);
+  assert.match(report, /将高度从 44 px 调整为 52 px/);
+  await clickDownload('[data-action=export-png]', 'actions-report.png');
 }

@@ -28,14 +28,6 @@
 .pver-issue-detail > * {
   flex-shrink: 0;
 }
-.pver-issues {
-  overflow-y: auto;
-}
-@container (min-width: 1000px) {
-  .pver-issues {
-    width: 326px;
-  }
-}
 @container (max-width: 1110px) {
   .pver-board > .pver-directory {
     display: none;
@@ -45,12 +37,6 @@
   }
 }
 @container (max-width: 820px) {
-  .pver-issues {
-    max-height: 49%;
-  }
-  .pver-issue-detail {
-    min-height: 96px;
-  }
   .pver-strip img {
     height: 24px;
     width: 17px;

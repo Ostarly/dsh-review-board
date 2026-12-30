@@ -1,5 +1,5 @@
 import { useState, useLayoutEffect, useRef } from 'react';
-import { coordinates } from '../../core/review/index.js';
+import { IssueDetail } from './IssueDetail.jsx';
 import { formatIssueNumber } from '../../services/export/index.js';
 import { ReviewDialog } from '../../shared/ReviewDialog.jsx';
 import { TrashIcon, EditIcon, CopyIcon } from '../../shared/icons.jsx';
@@ -105,6 +105,7 @@ export function IssueRows({
   t,
   currentLang,
   versionName,
+  returnToCanvas,
   removeIssue,
   shell,
 }) {
@@ -114,13 +115,11 @@ export function IssueRows({
   const selectedRef = useRef(null);
   const lang = currentLang();
   useLayoutEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    selectedRef.current?.scrollIntoView({ block: 'start', inline: 'nearest' });
   }, [selectedIssueId]);
   return filtered.map((issue) => {
     const number = formatIssueNumber(task.issues.indexOf(issue));
     const selected = selectedIssueId === issue.id;
-    const side = issue.actualRegion ? 'actual' : 'design';
-    const region = coordinates(issue[`${side}Region`], assets.layout?.[`${side}Rect`], lang);
     const severity = level(issue);
     function focus() {
       setPart(null);
@@ -128,35 +127,33 @@ export function IssueRows({
       camera.focusIssue(issue);
     }
     return (
-      <div
-        key={issue.id}
-        className="pver-row"
-        data-expanded={expanded === issue.id}
-        ref={selected ? selectedRef : null}
-      >
+      <div key={issue.id} className="pver-row" data-expanded={expanded === issue.id}>
         <button
           type="button"
           className="pver-issue"
+          ref={selected ? selectedRef : null}
+          aria-expanded={selected}
           data-issue-id={issue.id}
           data-selected={selected}
           data-status={issue.status}
           title={issue.title}
-          onClick={focus}
+          onClick={selected ? unfocus : focus}
         >
           <span className="pver-issue-num" data-status={issue.status}>
             {number}
           </span>
           <span className="pver-issue-copy">
-            <span>
-              <span className="pver-origin">{versionName}</span>
-              <span className="pver-issue-title">{issue.title}</span>
-            </span>
-            {issue.tags?.length > 0 && <small>{issue.tags.map((tag) => t(`category.${tag}`)).join(' · ')}</small>}
-            <span className="pver-note">{issue.description}</span>
+            <span className="pver-issue-title">{issue.title}</span>
             {issue.suggestion && <span className="pver-fix">{issue.suggestion}</span>}
-            <small>
-              {t(`upload.${side}`)} · {region}
-            </small>
+            {(issue.source !== 'ai' || issue.measured || selected || issue.edited) && (
+              <span className="pver-note">{issue.description}</span>
+            )}
+            {selected && (
+              <small>
+                <span className="pver-origin">{versionName}</span>
+                {issue.tags?.map((tag) => t(`category.${tag}`)).join(' · ')}
+              </small>
+            )}
           </span>
           <span className="pver-sev" data-grade={severity}>
             {tr(`board.${severity}`)} · {issue.severity}
@@ -179,6 +176,11 @@ export function IssueRows({
           expanded={expanded === issue.id}
           onToggle={() => setExpanded(expanded === issue.id ? null : issue.id)}
         />
+        {selected && (
+          <IssueDetail
+            {...{ selection, issue, tr, t, assets, currentLang, shell, removeIssue, camera, returnToCanvas }}
+          />
+        )}
         {editing === issue.id && (
           <EditNote {...{ issue, number, tr, updateIssue }} close={() => setEditing(null)} />
         )}

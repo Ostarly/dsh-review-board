@@ -70,7 +70,7 @@ export async function roundedOutlines({ page, waitForDiffDone, screenshot }) {
     await waitForDiffDone();
     const result = await page.locator('.pver-issue-copy').allTextContents();
     assert.equal(result.length, 1, `${change} ${result}`);
-    assert.match(result[0], change === 'hide' ? /疑似缺失.*337×44/ : /向上6px/);
+    assert.match(result[0], change === 'hide' ? /疑似缺失.*337×44/s : /向上6px/);
     if (change === 'translate-color') assert.match(result[0], /#DCDFD4 → #BA2845/);
   }
 }

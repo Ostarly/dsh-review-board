@@ -8,6 +8,17 @@ import overlays from './overlays.css';
 import theme from './theme.css';
 import review from './review.css';
 import findings from './findings.css';
-export default [base, setup, workspace, issues, responsive, projects, overlays, theme, review, findings].join(
-  '\n',
-);
+import rail from './rail.css';
+export default [
+  base,
+  setup,
+  workspace,
+  issues,
+  responsive,
+  projects,
+  overlays,
+  theme,
+  review,
+  findings,
+  rail,
+].join('\n');

@@ -12,6 +12,7 @@ export function Filters({ tr, selection, task, t }) {
         <div className="pver-levels">
           {Object.entries({
             all: tr('board.all'),
+            ...(issues.some((i) => i.source === 'ai') ? { ai: tr('review.aiOnly') } : {}),
             high: tr('board.high'),
             medium: tr('board.medium'),
             low: tr('board.low'),
@@ -21,11 +22,16 @@ export function Filters({ tr, selection, task, t }) {
               data-level={key}
               aria-pressed={(filters.level || 'all') === key}
               onClick={() => {
-                setFilters({ ...filters, severity: '', level: key === 'all' ? '' : key });
+                setFilters(key === 'all' ? {} : { ...filters, severity: '', level: key });
                 unfocus();
               }}
             >
-              {label} <b>{key === 'all' ? issues.length : issues.filter((i) => level(i) === key).length}</b>
+              {label}{' '}
+              <b>
+                {key === 'all'
+                  ? issues.length
+                  : issues.filter((i) => (key === 'ai' ? i.source === 'ai' : level(i) === key)).length}
+              </b>
             </button>
           ))}
         </div>

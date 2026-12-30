@@ -53,7 +53,7 @@ test('measure both full boxes, not the two disjoint strips of a moved button', (
   assert.deepEqual(regions[0].actual, { x: 20 / 160, y: 32 / 120, width: 120 / 160, height: 40 / 120 });
   const note = annotate(regions[0], getCompareLayout({ width: 320, height: 240 }, { width: 320, height: 240 }));
   assert.match(note.description, /向上16/);
-  assert.match(note.suggestion, /向下16/);
+  assert.match(note.suggestion, /向下移动 16 px/);
 });
 
 test('report size and fill color together, ignore non-overlapping padding', () => {

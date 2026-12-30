@@ -1,3 +1,4 @@
+import { issueLayout } from './e2e/issueLayout.mjs';
 import { illustrations } from './e2e/illustrations.mjs';
 import { openWorkspace } from './e2e/openWorkspace.mjs';
 import { reviewAndMeasure } from './e2e/reviewAndMeasure.mjs';
@@ -46,6 +47,7 @@ try {
   browser = await chromium.launch({ headless: true });
   const detectedCount = await run(async function single(tools) {
     const count = await openWorkspace(tools);
+    await issueLayout(tools);
     const titles = await reviewAndMeasure(tools, count);
     await exportAndRestore(tools, titles);
     return count;

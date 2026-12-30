@@ -172,7 +172,11 @@ export function ReviewPanel({
           event.altKey
         )
           return;
-        if (event.target.closest('dialog')) return;
+        if (
+          event.target.closest('dialog') ||
+          (event.key === 'Escape' && event.target.closest('.pver-issues[data-full]'))
+        )
+          return;
         if (event.key === 'Escape' && tools.tiled) {
           tools.setTiled(false);
           return;
@@ -213,13 +217,10 @@ export function ReviewPanel({
           <DesignInput upload={upload} />
           <Toolbar
             tilesAvailable={!!tiles}
+            showResults={selection.showResults}
             showIssue={(issue) => {
               tools.setTiled(false);
-              selection.setFilters({});
-              selection.setIssuesCollapsed(false);
-              selection.setPart(null);
-              selection.setSelectedIssueId(issue.id);
-              camera.focusIssue(issue);
+              selection.showResults(true, issue);
             }}
             tools={tools}
             task={task}

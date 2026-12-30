@@ -55,7 +55,7 @@ export class VisionService {
     const routes = await this.models(deadline);
     if (!routes.some((route) => route.provider === provider && route.model === model))
       throw new Error('Unknown model');
-    const call = await this.ctx.llm.prepareCall({ provider, model, maxTokens: 1500 }, deadline);
+    const call = await this.ctx.llm.prepareCall({ provider, model, maxTokens: 2200 }, deadline);
     if (
       !call.inputModalities?.includes('image') ||
       call.config.provider !== provider ||

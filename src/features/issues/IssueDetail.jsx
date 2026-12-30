@@ -3,7 +3,18 @@ import { SEVERITIES, CATEGORIES } from './options.js';
 import { copyIssue } from './copyIssue.js';
 import { LocateIcon } from '../../shared/icons.jsx';
 
-export function IssueDetail({ selection, tr, issue, t, assets, currentLang, shell, removeIssue, camera }) {
+export function IssueDetail({
+  selection,
+  tr,
+  issue,
+  t,
+  assets,
+  currentLang,
+  shell,
+  removeIssue,
+  camera,
+  returnToCanvas,
+}) {
   const { unfocus, part, setPart, updateIssue } = selection;
   const { layout } = assets;
   const { showToast } = shell;
@@ -106,7 +117,10 @@ export function IssueDetail({ selection, tr, issue, t, assets, currentLang, shel
           type="button"
           className="pver-btn pver-btn-sm"
           data-action="locate"
-          onClick={() => focusIssue(issue)}
+          onClick={() => {
+            returnToCanvas();
+            focusIssue(issue);
+          }}
         >
           <LocateIcon size={12} />
           {t('issue.locate')}
