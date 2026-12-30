@@ -17,48 +17,54 @@ dsh-ui-review/
 ├── docs/                    # 技术方案
 ├── scripts/build.mjs        # esbuild 打包为 __ModuleLoader__ factory
 ├── src/
-│   ├── client-entry.jsx     # 注册 Tab / 引导入口 / 顶部按钮
-│   ├── panel.jsx            # 走查工作台 React 组件
-│   ├── geometry.js          # 逻辑尺寸、校准、坐标映射（纯函数）
-│   ├── diff.js              # 有效交集、像素热图、未解释差异
-│   ├── elements.js          # 两侧独立提取轮廓、文字行配对与测量
-│   ├── annotations.js       # 根据测量项生成中英文注释
-│   ├── diff-worker.js       # Web Worker 入口
-│   ├── report.js            # Markdown 报告与导出数据（纯函数）
-│   ├── storage.js           # IndexedDB 自动保存
-│   ├── image-utils.js       # 图片加载、像素采样等浏览器工具
-│   ├── locales.js           # zh/en 文案
-│   ├── icons.jsx            # 内联 SVG 图标
-│   └── styles.css           # 仅使用 --dsw-alias-* 主题 token
+│   ├── client/              # Tab、引导入口、顶部按钮及可选 RPC
+│   ├── host/                # 模型目录、权限及单次调用
+│   ├── core/                # 坐标、差异、元素、分组、复验和视觉协议
+│   ├── services/            # 图片、Worker、分析、IndexedDB 和导出
+│   ├── features/            # 项目、版本、校准、画布、问题、工作台和 AI 面板
+│   ├── shared/              # 通用图标
+│   ├── i18n/                # 中英文文案与参数
+│   └── styles/              # 按顺序组合的宿主主题样式
 └── tests/
-    ├── unit.test.mjs        # Node 内置测试运行器
-    └── e2e.mjs              # Playwright 浏览器走查全流程
+    ├── unit/                # 纯逻辑
+    ├── integration/         # 跨模块、打包和 Host 契约
+    ├── fixtures/            # 合成样例
+    └── e2e/                 # Playwright 场景
 ```
 
 ## 开发命令
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
 pnpm run build        # 生成 lib/client.js，必须提交
 pnpm test             # 纯函数单元测试
-pnpm run test:e2e     # 浏览器端交互验证（需本机 Playwright）
+pnpm run test:e2e     # 浏览器端交互验证
+pnpm verify           # 提交前全量校验，构建不一致时失败
 ```
 
-## DSH 接入约束（0.3.0-rc.4 已核对）
+## DSH 接入约束（当前基线 0.4.0-rc.2）
+
+- 保留 0.3.0-rc.4 起的原兼容范围，支持 0.4.0-rc.1 起的 0.4 系列。交付前核对 `@deepseek-ai/dsh` 的 `latest` 与桌面内置 `dsh-app-boot`，用实际运行时验证插件清单及网关。升级基线时同步兼容测试与安装说明。
 
 - 客户端只 `require` 共享基座模块（`react`、`react/jsx-runtime`）；禁止 require 任何 `@deepseek-ai/*` Client 包。
 - 插件入口注册 Tab 类型：`ctx.sidebarRightTabs.register({ id, kind, title, guide })`，正文注册到 `sidebar.right.pane.tab` 的 keyed slot。
 - `ctx.effect` 包裹所有注册与监听；`lib/client.js` 使用 `window.__ModuleLoader__.load({ id, factory })` 包裹。
 - 样式只消费 `--dsw-*` 主题变量，不写死主背景/文字颜色；标注框、热图等业务色可使用固定色。
 - 不要把凭证、token、API key 写进代码或 commit；开发和测试不得把用户截图上传到外部服务。产品中的单次 AI 调用遵循下方授权要求。
-- 不在本目录直接改 `~/.dsh/profiles/*`；安装使用 DSH「插件 → 添加插件」或官方 `dsh plugin --profile desktop add <目录>`。
+- 不在本目录直接改 `~/.dsh/profiles/*`；桌面版使用 DSH「插件 → 添加插件」，独立 CLI 用 `dsh plugin --profile web add <目录>` 验证 Web 配置。
 
 ## 编码与验证纪律
 
 - 先改文档再改实现；改动保持最小、可追溯。
-- 纯逻辑放 `geometry.js` / `diff.js` / `report.js`，可被 Node 单测直接 import。
+- 纯逻辑放 `src/core/` 或纯报告构造模块，可被 Node 单测直接 import。
 - 任何 UI 或交互改动必须重跑 `pnpm run build` 与 E2E；构建产物与源码保持一致。
 - 不提交 `node_modules/`、临时截图、调试日志。
+
+- 依赖方向和接口见 [架构](docs/ARCHITECTURE.md)。禁止绕过领域入口、循环引用、组件直接读写 IndexedDB、Host 引入浏览器实现。
+- 修改行为先用可复现样本写断言。增加文案同步维护中英文和参数。切换任务后丢弃旧请求并释放资源。
+- 维护目标为普通文件与样式 300 行、组件 250 行、函数 80 行。超过 500 行必须说明原因并做拆分评审。不要压行或用通用状态包规避检查。
+- 具体检查、评审与交付流程见 [CONTRIBUTING](CONTRIBUTING.md)。
 
 ## Git 工作流（强制）
 
@@ -76,9 +82,9 @@ pnpm run test:e2e     # 浏览器端交互验证（需本机 Playwright）
 
 ## 多稿与语义走查验收
 
-- `src/review.js` 负责测量分组、复验和筛选。容器整体偏移只计一次，保留内部独立偏移、变色和增删。折叠、展开、定位及导出的编号一致。
-- `src/board.jsx` 按会话管理项目、页面、实现稿与版本，切换前保存当前稿。`src/analysis.js` 共用单稿、批量分析。保留旧会话首稿，无需迁移数据库。
-- `index.js` 与 `src/vision.js` 对接 DSH 视觉服务。默认仅本地。只有用户明确确认接收模型、两张预览和测量范围后才允许单次 AI 分析。禁止批量自动外发和由模型生成精确测量。无视觉模型、超时或拒绝时保留本地结果。
+- `src/core/review/` 负责测量分组、复验和筛选。容器整体偏移只计一次，保留内部独立偏移、变色和增删。折叠、展开、定位及导出的编号一致。
+- `src/features/projects/` 按会话管理项目、页面、实现稿与版本，切换前保存当前稿。`src/services/analysis/` 共用单稿、批量分析。保留旧会话首稿，无需迁移数据库。
+- `index.js` 与 `src/host/`、`src/core/vision/` 对接 DSH 视觉服务。默认仅本地。只有用户明确确认接收模型、两张预览和测量范围后才允许单次 AI 分析。禁止批量自动外发和由模型生成精确测量。无视觉模型、超时或拒绝时保留本地结果。
 - 验证相同页面、关联位移、复杂文字、多稿切换和刷新、批量导出、复验、未授权零外发、模型异常。受控截图和真实交付稿分开报告。
 
 ## 历史范围（V1，仅指最初版本）

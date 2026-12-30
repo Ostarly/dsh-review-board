@@ -1,6 +1,6 @@
 {
   "name": "@local/presence-ui-review",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "DSH UI visual review workbench: compare design and implementation screenshots with calibration, overlay/swipe/diff, measurement, issue confirmation and report export.",
@@ -12,16 +12,20 @@
   },
   "files": [
     "index.js",
-    "src/vision.js",
+    "src/host",
+    "src/core/vision",
     "lib/client.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
     "README.md",
+    "Agent.md",
+    "CONTRIBUTING.md",
+    "CHANGELOG.md",
     "docs"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.4"
+    "dsh": "^0.3.0-rc.4 || ^0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {
@@ -37,12 +41,28 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/unit.test.mjs",
-    "test:e2e": "node tests/e2e.mjs"
+    "test": "node --test tests/unit/*.test.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "lint": "eslint index.js eslint.config.js src scripts tests",
+    "format": "prettier index.js eslint.config.js src tests scripts package.json --write",
+    "format:check": "prettier index.js eslint.config.js src tests scripts package.json --check",
+    "check:architecture": "node scripts/architecture.mjs",
+    "check:build": "node scripts/build.mjs --check",
+    "test:integration": "node --test tests/integration/*.test.mjs",
+    "verify": "pnpm lint && pnpm format:check && pnpm check:architecture && pnpm test && pnpm check:build && pnpm test:integration && pnpm test:e2e"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "esbuild": "0.28.2",
+    "eslint": "^10.17.0",
+    "eslint-visitor-keys": "5.0.1",
+    "espree": "11.2.0",
+    "fake-indexeddb": "6.2.9",
+    "globals": "17.15.1",
+    "playwright": "1.64.1",
+    "prettier": "^3.10.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "semver": "7.8.6"
   }
 }

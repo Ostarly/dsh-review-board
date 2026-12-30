@@ -19,7 +19,7 @@ const common = {
 // Build the diff worker first so its source can be embedded as a Blob worker string.
 const workerBuild = await build({
   ...common,
-  entryPoints: [path.join(root, 'src/diff-worker.js')],
+  entryPoints: [path.join(root, 'src/services/analysis/worker.js')],
   format: 'iife',
 });
 const workerCode = workerBuild.outputFiles[0].text;
@@ -40,17 +40,24 @@ const virtualWorker = {
 
 const clientBuild = await build({
   ...common,
-  entryPoints: [path.join(root, 'src/client-entry.jsx')],
+  entryPoints: [path.join(root, 'src/client/index.jsx')],
   format: 'cjs',
   jsx: 'automatic',
   loader: { '.css': 'text' },
-  external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'],
+  external: ['react', 'react/jsx-runtime'],
   plugins: [virtualWorker],
 });
 const bundled = clientBuild.outputFiles[0].text;
 const id = pkg.name;
 const output = `window.__ModuleLoader__.load({ id: ${JSON.stringify(id)}, factory(require) { var module = { exports: {} }; var exports = module.exports;\n${bundled}\nreturn module.exports; } });\n`;
 
-fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
-fs.writeFileSync(path.join(root, 'lib/client.js'), output);
-console.log(`Built lib/client.js (${Buffer.byteLength(output)} bytes)`);
+const target = path.join(root, 'lib/client.js');
+if (process.argv.includes('--check')) {
+  if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8') !== output)
+    throw new Error('Stale lib/client.js. Run pnpm build.');
+  console.log('Client bundle matches source.');
+} else {
+  fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'lib/client.js'), output);
+  console.log(`Built lib/client.js (${Buffer.byteLength(output)} bytes)`);
+}
