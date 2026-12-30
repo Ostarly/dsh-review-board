@@ -2,7 +2,7 @@ import {cmpRegionToImageRegion,formatNumber} from './geometry.js';
 
 const hex = value => `#${value.toString(16).padStart(6,'0').toUpperCase()}`;
 
-export function annotate(region, layout, lang='zh') {
+export function annotate(region, layout, lang='zh', parentShift) {
   const text = (zh,en) => lang==='zh' ? zh : en;
   const {kind,changed=[],colors=[]}=region;
   const map = (box,rect) => box && cmpRegionToImageRegion(box,layout,rect);
@@ -29,21 +29,24 @@ export function annotate(region, layout, lang='zh') {
   } else {
     if(changed.includes('position')) {
       category='layout'; tags.push(text('位置','Position'));
-      const dx=(a.x-d.x)*layout.width, dy=(a.y-d.y)*layout.height;
-      const direction = (x,y) => [Math.abs(x)>0.01 && `${x>0?text('向右','right '):text('向左','left ')}${formatNumber(Math.abs(x))}`,
-        Math.abs(y)>0.01 && `${y>0?text('向下','down '):text('向上','up ')}${formatNumber(Math.abs(y))}`].filter(Boolean).join(' · ');
-      notes.push(text('左上角偏移：','Origin shift: ')+direction(dx,dy));
-      fixes.push(text('左上角调回：','Move origin ')+direction(-dx,-dy));
+      const dx=(a.x-d.x-(parentShift?.[0]||0))*layout.width, dy=(a.y-d.y-(parentShift?.[1]||0))*layout.height;
+      const direction = (x,y) => [Math.abs(x)>0.01 && `${x>0?text('向右','right '):text('向左','left ')}${formatNumber(Math.abs(x))}px`,
+        Math.abs(y)>0.01 && `${y>0?text('向下','down '):text('向上','up ')}${formatNumber(Math.abs(y))}px`].filter(Boolean).join(' · ');
+      notes.push((parentShift?text('相对容器偏移 ','Relative to container '):text('实现稿比设计稿','Implementation moved '))+direction(dx,dy));
+      fixes.push(text('建议调回 ','Move back ')+direction(-dx,-dy));
     }
     if(changed.includes('size')) {
       category='size'; tags.push(text('尺寸','Size'));
-      notes.push(text('可见宽高 ','Visible size ')+`${size(d)} → ${size(a)}`);
-      fixes.push(text('对齐至 ','Match ')+size(d));
+      const dw=(a.width-d.width)*layout.width, dh=(a.height-d.height)*layout.height;
+      const diff=[Math.abs(dw)>0.01 && `${dw>0?text('宽','wider '):text('窄','narrower ')}${formatNumber(Math.abs(dw))}px`,
+        Math.abs(dh)>0.01 && `${dh>0?text('高','taller '):text('矮','shorter ')}${formatNumber(Math.abs(dh))}px`].filter(Boolean);
+      notes.push(text('可见宽高 ','Visible size ')+`${size(d)} → ${size(a)} px (${diff.join(', ')})`);
+      fixes.push(text('对齐至 ','Match ')+size(d)+' px');
     }
     if(changed.includes('color')) {
       if(category==='visual') category='color';
       tags.push(text('颜色','Color'));
-      notes.push(`${hex(colors[0])} → ${hex(colors[1])}`);
+      notes.push(text('采样色（设计 → 实现）','Sample (design → actual) ')+`${hex(colors[0])} → ${hex(colors[1])}`);
       fixes.push(text('核对设计采样色 ','Check design sample ')+hex(colors[0]));
     }
   }

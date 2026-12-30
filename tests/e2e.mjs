@@ -214,7 +214,7 @@ async function waitForReady() {
 async function waitForDiffDone() {
   await page.waitForFunction(() => {
     const node = document.querySelector('[data-testid="pver-diff-msg"]');
-    return node && /已识别|未发现|失败/.test(node.textContent || '');
+    return node && /已识别|未发现|没有剩余候选|失败/.test(node.textContent || '');
   }, null, { timeout: 20000 });
 }
 
@@ -296,8 +296,8 @@ try {
   await page.waitForSelector('[data-testid="pver-canvas"]');
   await waitForDiffDone();
   const diffText = await page.locator('[data-testid="pver-diff-msg"]').textContent();
-  assert.match(diffText, /已识别 \d+ 处候选差异/);
-  const detectedCount = Number(diffText.match(/已识别 (\d+) 处/)[1]);
+  assert.match(diffText, /已识别 \d+ 组候选差异/);
+  const detectedCount = Number(diffText.match(/已识别 (\d+) 组/)[1]);
   assert.ok(detectedCount >= 2, `expected at least 2 diff candidates, got ${detectedCount}: ${diffText}`);
   await page.waitForTimeout(300);
   // Narrow layout defaults to overlay and exposes a collapsible issues drawer.
@@ -584,6 +584,50 @@ try {
   assert.equal(await page.locator('.pver-issue').count(),4);
   assert.equal(await page.locator('.pver-issue[data-status="confirmed"]').count(),1);
 
+  // Browser-rasterized pill: antialiasing breaks its thin outline into several color runs.
+  await page.click('[data-action="clear"]');
+  for (const slot of ['design','actual']) {
+    const data=await page.evaluate(actual=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=375; canvas.height=720;
+      const c=canvas.getContext('2d');
+      c.fillStyle='#f3f4ee'; c.fillRect(0,0,375,720);
+      c.strokeStyle=actual?'#ba2845':'#dcdfd4';
+      c.beginPath(); c.roundRect(19.5,300.5,336,43,21.5); c.stroke();
+      c.font='16px Arial'; c.fillStyle='#1b211c'; c.fillText('Continue as a guest',115,327);
+      return canvas.toDataURL().split(',')[1];
+    },slot==='actual');
+    await page.setInputFiles(`[data-testid="pver-input-${slot}"]`,{name:`${slot}.png`,mimeType:'image/png',buffer:Buffer.from(data,'base64')});
+    await page.waitForSelector(`[data-testid="pver-card-${slot}"] img`);
+  }
+  await page.click('[data-action="enter"]'); await waitForDiffDone();
+  const outlineNotes=await page.locator('.pver-issue-copy').allTextContents();
+  assert.equal(outlineNotes.length,1,outlineNotes.join('\n'));
+  assert.match(outlineNotes[0],/边框.*#DCDFD4 → #BA2845/);
+  assert.doesNotMatch(outlineNotes[0],/位置|尺寸|缺失/);
+  await screenshot('rounded-outline.png');
+  for(const change of ['translate','translate-color','hide']) {
+    await page.click('[data-action="back"]');
+    const data=await page.evaluate(change=>{
+      const canvas=document.createElement('canvas');canvas.width=375;canvas.height=720;
+      const c=canvas.getContext('2d');c.fillStyle='#f3f4ee';c.fillRect(0,0,375,720);
+      if(change!=='hide') {
+        c.translate(0,-6);c.strokeStyle=change==='translate'?'#dcdfd4':'#ba2845';
+        c.beginPath();c.roundRect(19.5,300.5,336,43,21.5);c.stroke();
+        c.font='16px Arial';c.fillStyle='#1b211c';c.fillText('Continue as a guest',115,327);
+      }
+      return canvas.toDataURL().split(',')[1];
+    },change);
+    await page.setInputFiles('[data-testid="pver-input-actual"]',{name:`${change}.png`,mimeType:'image/png',buffer:Buffer.from(data,'base64')});
+    await page.waitForFunction(name=>document.querySelector('[data-testid=pver-card-actual]').textContent.includes(name),change+'.png');
+    await page.click('[data-action="enter"]');await waitForDiffDone();
+    const result=await page.locator('.pver-issue-copy').allTextContents();
+    assert.equal(result.length,1,`${change} ${result}`);
+    assert.match(result[0],change==='hide'?/疑似缺失.*337×44/:/向上6px/);
+    if(change==='translate-color') assert.match(result[0],/#DCDFD4 → #BA2845/);
+  }
+
+
   // Light page with 2x / 3x exported assets and two identical adjacent rows.
   for(const shift of [0,6]) {
     await page.click('[data-action="clear"]');
@@ -610,6 +654,118 @@ try {
     if(shift) assert.match(rows[0],/向右6/);
   }
 
+  // Same component across versions: shared motion, additional change, then no change.
+  await page.click('[data-action="clear"]');
+  await page.evaluate(()=>{document.getElementById('sidebar').style.width='1380px';});
+  const plans=await page.evaluate(()=>[0,1,2].map(state=>{
+    const canvas=document.createElement('canvas');canvas.width=393;canvas.height=852;
+    const c=canvas.getContext('2d');c.fillStyle='#111525';c.fillRect(0,0,393,852);
+    c.fillStyle='white';c.font='bold 24px Arial';c.fillText('Choose your plan',24,77);
+    for(let i=0;i<3;i++) {
+      const y=140+i*140-(i===1 && state?10:0);
+      c.fillStyle='#626de8';c.fillRect(24,y,345,112);
+      c.fillStyle='#202640';c.fillRect(25,y+1,343,110);
+      c.fillStyle='white';c.font='bold 18px Arial';c.fillText(['Basic','Plus','Premium'][i],43,y+34);
+      c.fillStyle=i===1 && state===2?'#ffbc56':'#aab3cf';c.font='16px Arial';c.fillText('Unlimited downloads',43,y+74);
+    }
+    return canvas.toDataURL().split(',')[1];
+  }));
+  const plan=(i,name)=>({name:`${name}.png`,mimeType:'image/png',buffer:Buffer.from(plans[i],'base64')});
+  const action=name=>page.locator(`[data-action="${name}"]`);
+  for(const [i,slot] of ['design','actual'].entries()) {
+    await page.setInputFiles(`[data-testid="pver-input-${slot}"]`,plan(i,slot));
+    await page.waitForSelector(`[data-testid="pver-card-${slot}"] img`);
+  }
+  await action('enter').click();await waitForDiffDone();
+  assert.equal(await page.locator('.pver-issue').count(),1);
+  assert.match(await page.locator('.pver-issue-copy').textContent(),/1 项差异.*向上10px/);
+  await page.click('.pver-issue');await action('confirm').click();
+  await page.fill('[data-field="issueTitle"]','已核对的整卡位移');
+  await page.setInputFiles('.pver-strip input[type=file]',[plan(2,'实现稿 02'),plan(0,'实现稿 03'),plan(2,'实现稿 04'),plan(0,'实现稿 05')]);
+  await page.waitForSelector('.pver-version:nth-of-type(2)[data-current=true]');await waitForDiffDone();
+  assert.equal(await page.locator('.pver-issue').count(),1);
+  const note=await page.locator('.pver-issue-copy').textContent();
+  assert.match(note,/2 项差异/);assert.match(note,/#AAB3CF → #FFBC56/);assert.equal(note.match(/向上10px/g).length,1);
+  await page.selectOption('[data-filter=category]','size');assert.equal(await page.locator('.pver-issue').count(),0);
+  await page.selectOption('[data-filter=category]','color');await page.click('.pver-issue');
+  await page.click('[data-part="1"]');assert.equal(await page.getAttribute('[data-part="1"]','aria-pressed'),'true');
+  await context.grantPermissions(['clipboard-read','clipboard-write']);await action('copy').click();
+  await page.waitForFunction(async()=> (await navigator.clipboard.readText()).includes('向上10px'));
+  await action('unfocus').click();await page.selectOption('[data-filter=category]','');
+  await page.click('button[data-mode=annotate]');assert.equal(await page.getAttribute('.pver-root','data-mode'),'annotate');
+  await action('batch').click();await page.waitForSelector('.pver-notice:has-text("5/5")');
+  await waitForDiffDone();assert.deepEqual(await page.locator('.pver-version b').allTextContents(),['1','2','0','2','0']);
+  await action('tile').click();await page.waitForSelector('.pver-tiles img');
+  assert.equal(await page.locator('.pver-tiles img').count(),6);
+  assert.equal(await page.locator('.pver-tile-mark').count(),3);
+  const tileTops=await page.locator('.pver-tiles img').evaluateAll(imgs=>imgs.map(img=>img.getBoundingClientRect().top));
+  assert.equal(new Set(tileTops).size,1);
+  await screenshot('versions.png');await page.locator('.pver-tile-mark').last().click();
+  await page.waitForSelector('.pver-version:nth-of-type(4)[data-current=true]');await page.waitForSelector('.pver-issue[data-selected=true]');
+  await page.locator('[data-version]').nth(1).click();await page.waitForSelector('.pver-version:nth-of-type(2)[data-current=true]');await waitForDiffDone();
+  await action('verify').click();assert.match(await page.locator('.pver-sheet').textContent(),/有变化 \(1\)/);await action('close-sheet').click();
+  await page.check('.pver-directory input');await page.check('[data-field=includePending]');
+  const batchReport=fs.readFileSync(await clickDownload('[data-action=export-pages]','pages.md'),'utf8');
+  assert.match(batchReport,/左24 · 顶280 · 345×112 px → 左24 · 顶270 · 345×112 px/);
+  assert.match(batchReport,/已核对的整卡位移/);assert.match(batchReport,/实现稿 03/);assert.match(batchReport,/辅助文字/);
+  await page.click('button[data-mode=side]');await action('fit').click();await page.click('.pver-issue');
+  await page.locator('#sidebar').screenshot({path:path.join(artifactDir,'board.png')});
+  await page.click('[data-level=low]');assert.equal(await page.locator('.pver-issue').count(),0);
+  await page.click('[data-level=high]');assert.equal(await page.locator('.pver-issue').count(),1);
+  await page.click('[data-level=all]');
+  await action('theme').click();await screenshot('dark.png');await action('theme').click();await action('theme').click();
+  assert.deepEqual(await page.evaluate(()=>window.__VISION_CALLS__),[]);
+  await action('vision').click();await page.waitForSelector('.pver-toast:has-text("AI 走查不可用")');
+  await page.evaluate(()=>{window.__MODELS__=[{provider:'Stub',model:'Vision'}];});
+  const choose=async()=>{await action('vision').click();await page.selectOption('[data-field=model]','0');};
+  await choose();await action('cancel-vision').click();
+  assert.equal(await page.evaluate(()=>window.__VISION_CALLS__.some(c=>c.endpoint.endsWith('/inspect'))),false);
+  await page.evaluate(()=>{window.__STALL__=true;});await choose();await action('send-vision').click();await action('cancel-vision').click();
+  await page.evaluate(()=>{window.__STALL__=false;window.__FINDINGS__=[{role:'other',kind:'clipping',ref:901}];});
+  await choose();await action('send-vision').click();await page.waitForSelector('.pver-toast:has-text("AI 走查不可用")');
+  assert.equal(await page.locator('.pver-issue').count(),1);
+  await page.evaluate(()=>{window.__FINDINGS__=[{role:'subtitle',kind:'clipping',ref:1}];});
+  await choose();await action('send-vision').click();await page.waitForSelector('.pver-issue:has-text("AI · 辅助文字")');
+  const payload=await page.evaluate(()=>window.__VISION_CALLS__.at(-1).payload.args.review);
+  assert.equal(payload.images.length,2);assert.deepEqual(Object.keys(payload.local[0]),['ref','category','design','actual']);
+  assert.match(fs.readFileSync(await clickDownload('[data-action=export-md]','ai.md'),'utf8'),/AI \(Stub \/ Vision\)/);
+  await page.reload();await waitForReady();await waitForDiffDone();
+  assert.match(await page.locator('.pver-version[data-current=true]').textContent(),/实现稿 02/);
+  await page.click('[data-version=first]');await page.waitForSelector('.pver-issue:has-text("已核对的整卡位移")');await waitForDiffDone();
+  assert.equal(await page.locator('.pver-issue[data-status=confirmed]').count(),1);
+  await page.click('.pver-issue');await action('delete-issue').click();await action('recheck').click();await waitForDiffDone();
+  assert.equal(await page.locator('.pver-issue').count(),0);
+  await page.evaluate(()=>{document.getElementById('sidebar').style.width='1380px';});
+  async function create(kind) {
+    await action(kind).click();await page.fill('[name=reviewName]','Review QA');await page.click('.pver-naming button');
+  }
+  await create('add-page');await page.waitForSelector('.pver-page:has-text("Review QA")');
+  await page.waitForSelector('.pver-root[data-view=setup]');assert.equal(await page.locator('.pver-version').count(),1);
+  await create('add-project');await page.waitForSelector('.pver-directory strong:has-text("Review QA")');
+  await page.locator('.pver-page').first().click();await page.waitForSelector('.pver-version:nth-of-type(4)');await waitForDiffDone();
+  assert.equal(await page.locator('.pver-issue').count(),0);
+  await action('clear').click();await page.locator('[data-version]').nth(1).click();await waitForDiffDone();
+  assert.match(await page.locator('.pver-issue-copy').first().textContent(),/2 项差异/);
+  await page.locator('.pver-root').focus();await page.keyboard.press('?');await page.waitForSelector('.pver-sheet');await page.keyboard.press('Escape');
+  await page.waitForSelector('.pver-sheet',{state:'hidden'});
+  await page.evaluate(()=>{document.getElementById('sidebar').style.width='355px';});
+  await page.waitForSelector('.pver-drawer');await page.click('.pver-drawer');
+  await page.waitForSelector('.pver-sheet .pver-page');await action('close-sheet').click();
+  await screenshot('small-workspace.png');
+  // Load a pre-board v1 task without introducing a new store or changing its version.
+  await page.evaluate(async()=>{
+    const db=await new Promise(resolve=>{const request=indexedDB.open('presence-ui-review');request.onsuccess=()=>resolve(request.result);});
+    const tx=db.transaction('tasks','readwrite');
+    tx.objectStore('tasks').put({sessionId:'legacy',taskName:'Legacy task',view:'setup',issues:[],designLogicalWidth:320});
+    await new Promise(resolve=>{tx.oncomplete=resolve;});
+    const registration=window.__MOCK__.slotRegs.find(r=>r.options.name==='sidebar.right.pane.tab');
+    window.__REVIEW_ROOT__.render(window.__TEST_RUNTIME__.React.createElement(registration.component,{
+      ...registration.options.inject('legacy'),t:window.__MOCK__.locale.bind('presenceUiReview')}));
+    db.close();
+  });
+  await page.waitForFunction(()=>document.querySelector('[data-field=taskName]')?.value==='Legacy task');
+  assert.equal(await page.locator('[data-version]').count(),1);
+  assert.equal(await page.locator('img.pver-card-preview').count(),0);
   assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join('\n')}`);
   console.log(`E2E_OK: detected=${detectedCount}, artifacts=${artifactDir}`);
 } catch (error) {

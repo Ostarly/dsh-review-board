@@ -57,25 +57,34 @@ export async function saveTask(sessionId, task) {
   }));
 }
 
-export async function saveImageRecord(sessionId, slot, asset) {
-  if (!sessionId || !asset?.blob) return;
-  const key = `${sessionId}:${slot}`;
-  await withStore(IMAGES, 'readwrite', (store) => store.put({
-    key,
-    sessionId,
-    slot,
-    name: asset.name,
-    mime: asset.mime,
-    blob: asset.blob,
-    width: asset.width,
-    height: asset.height,
-    updatedAt: Date.now(),
-  }));
+// Store image changes and the matching findings in one v1 transaction.
+export function saveSnapshot(sessionId,snapshot,baseline) {
+  return saveSnapshots([{sessionId,...snapshot,baseline}]);
 }
 
-export async function removeImageRecord(sessionId, slot) {
-  if (!sessionId) return;
-  await withStore(IMAGES, 'readwrite', (store) => store.delete(`${sessionId}:${slot}`));
+export async function saveSnapshots(entries) {
+  const db=await openDb();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction([TASKS,IMAGES],'readwrite');
+    tx.oncomplete=()=>resolve();
+    tx.onabort=()=>reject(tx.error || new Error('Snapshot aborted'));
+    try {
+      const updatedAt=Date.now();
+      for(const {sessionId,task,design,actual,baseline={}} of entries) {
+        tx.objectStore(TASKS).put({...task,sessionId,updatedAt});
+        const images=tx.objectStore(IMAGES);
+        for(const [slot,image] of Object.entries({design,actual})) {
+          if(image===baseline[slot]) continue;
+          const key=`${sessionId}:${slot}`;
+          if(!image) images.delete(key);
+          else {
+            const {name,mime,blob,width,height}=image;
+            images.put({key,sessionId,slot,name,mime,blob,width,height,updatedAt});
+          }
+        }
+      }
+    } catch(error) {tx.abort();reject(error);}
+  });
 }
 
 export async function loadTaskState(sessionId) {
@@ -92,16 +101,6 @@ export async function loadTaskState(sessionId) {
       actual: actualReq.result || null,
     });
     tx.onerror = () => reject(tx.error);
-  });
-}
-
-export async function clearTaskState(sessionId) {
-  if (!sessionId) return;
-  await withStore(TASKS, 'readwrite', (store) => {
-    store.delete(sessionId);
-  });
-  await withStore(IMAGES, 'readwrite', (store) => {
-    store.delete(`${sessionId}:design`);
-    store.delete(`${sessionId}:actual`);
+    tx.onabort = () => reject(tx.error);
   });
 }

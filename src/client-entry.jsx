@@ -1,6 +1,6 @@
 /** Client half: register the UI Review tab, guide entry and conversation header action. */
 
-import { ReviewPanel } from './panel.jsx';
+import { Board } from './board.jsx';
 import { ReviewIcon, GuideIcon } from './icons.jsx';
 import { zh, en } from './locales.js';
 import styles from './styles.css';
@@ -27,6 +27,19 @@ function HeaderButton({ t, openReview }) {
 }
 
 export function apply(ctx) {
+  let connection;
+  ctx.inject?.(['connection'], scope=>{
+    scope.effect(()=>{
+      connection=scope.get('connection');
+      return ()=>{connection=undefined;};
+    });
+  });
+  async function vision(method,args,signal) {
+    if(!connection) throw new Error('No host');
+    const result=await connection.rpc.call('/api',`uiReview/${method}`,{args},signal);
+    if(!result?.ok) throw new Error('Vision unavailable');
+    return result.value;
+  }
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'presence-ui-review: copy');
   const t = ctx.locale.bind(NS);
 
@@ -59,14 +72,14 @@ export function apply(ctx) {
     key: ID,
     locale: NS,
     inject: (sessionId) => ({
-      sessionId,
+      sessionId,vision,
       toggleFullscreen: () => {
         if (ctx.sidebarRight.isFullscreen()) ctx.sidebarRight.exitFullscreen();
         else ctx.sidebarRight.enterFullscreen();
       },
       getLang: () => ctx.locale.getSnapshot?.().active,
     }),
-  }, ReviewPanel)), 'presence-ui-review: tab body');
+  }, Board)), 'presence-ui-review: tab body');
 
   ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
     name: 'conversation.session.header.actions',

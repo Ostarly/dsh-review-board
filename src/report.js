@@ -27,7 +27,7 @@ const LABELS = {
     description: '说明',
     suggestion: '建议',
     unverified: '未验证范围',
-    unverifiedBody: '本报告来自本地图像对比与人工确认，不含 AI 语义判断；真实字号、字重、代码属性、交互状态与动效未自动验证。',
+    unverifiedBody: '候选需人工复核。真实字号、字重、代码属性、交互状态与动效未自动验证。',
     statusConfirmed: '已确认',
     statusPending: '待确认',
     evidenceVisual: 'C · 视觉 / 像素差异候选',
@@ -60,7 +60,7 @@ const LABELS = {
     description: 'Description',
     suggestion: 'Suggestion',
     unverified: 'Unverified scope',
-    unverifiedBody: 'This report comes from local image comparison and manual confirmation, without AI semantic judgement; actual font size/weight, code properties, interaction states and motion are not automatically verified.',
+    unverifiedBody: 'Candidates require verification. Actual font size/weight, code properties, interaction states and motion are not automatically verified.',
     statusConfirmed: 'Confirmed',
     statusPending: 'Pending',
     evidenceVisual: 'C · visual / pixel-diff candidate',
@@ -150,11 +150,17 @@ export function buildMarkdownReport({
       lines.push('');
       lines.push(`- ${L.priority}: ${issue.severity || 'P2'}`);
       lines.push(`- ${L.status}: ${issue.status === 'confirmed' ? L.statusConfirmed : L.statusPending}`);
-      lines.push(`- ${L.evidence}: ${issue.source === 'manual' ? L.evidenceManual : L.evidenceVisual}`);
+      lines.push(`- ${L.evidence}: ${issue.source === 'ai' ? `C · AI (${issue.model})` : issue.source === 'manual' ? L.evidenceManual : L.evidenceVisual}`);
       lines.push(`- ${L.category}: ${issue.category || 'visual'}`);
       lines.push(`- ${L.designRegion}: ${formatRegion(issue.designRegion)}`);
       lines.push(`- ${L.actualRegion}: ${formatRegion(issue.actualRegion)}`);
+      if (issue.bounds) lines.push(`- ${lang==='zh'?'逻辑像素（设计 → 实现）':'Logical pixels (design → implementation)'} ${issue.bounds.design} → ${issue.bounds.actual}`);
       if (issue.description) lines.push(`- ${L.description}: ${issue.description}`);
+      if (issue.details?.length>1) for(const [index,detail] of issue.details.entries()) {
+        lines.push(`  - ${issueNumbers.get(issue)}.${index+1} ${detail.role}`);
+        if(detail.bounds) lines.push(`    - ${detail.bounds.design} → ${detail.bounds.actual}`);
+        else lines.push(`    - ${L.designRegion} ${formatRegion(detail.designRegion)} · ${L.actualRegion} ${formatRegion(detail.actualRegion)}`);
+      }
       if (issue.suggestion) lines.push(`- ${L.suggestion}: ${issue.suggestion}`);
       lines.push('');
     });

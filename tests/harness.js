@@ -49,7 +49,19 @@
     exitFullscreen() { this.fullscreen = false; },
     openTab(kind) { window.__OPENED_TABS__ = (window.__OPENED_TABS__ || []).concat(kind); },
   };
+  window.__VISION_CALLS__=[];
   const ctx = {
+    inject(names,fn) {
+      if(!names.includes('connection')) throw new Error('Unknown service');
+      const rpc={async call(path,endpoint,payload,signal) {
+        if(path!=='/api') throw new Error('Bad gateway');
+        window.__VISION_CALLS__.push({endpoint,payload});
+        if(endpoint==='uiReview/models') return {ok:true,value:window.__MODELS__||[]};
+        if(window.__STALL__) return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)));
+        return {ok:true,value:window.__FINDINGS__};
+      }};
+      fn({effect:ctx.effect,get:()=>({rpc})});
+    },
     effect(fn) {
       const dispose = fn();
       if (typeof dispose === 'function') disposers.push(dispose);
